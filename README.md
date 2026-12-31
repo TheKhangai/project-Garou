@@ -1,4 +1,6 @@
-# project-Garou
+# FF2FF
+
+Shown to people as FF2FF. The repo, the address, the server, the storage keys and the Health Shortcut keep the first name, Garou: changing those would cut off installed apps and saved data.
 
 Personal muscle, food, weight and strength tracker for iPhone, installed from the browser. No build step and no runtime dependencies. Everything works on the phone alone; an optional free Cloudflare Worker adds sync, automatic Apple Health import and the lock screen widget. How the parts fit together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 

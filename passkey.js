@@ -17,7 +17,7 @@ async function face(work) {
 
 export async function signUp(url = SERVER, token) { // with a token: adds Face ID to that account
   const { challenge } = await post(url, '/v1/challenge'), day = new Date().toISOString().slice(0, 10);
-  const c = await face(() => navigator.credentials.create({ publicKey: { rp: { id: location.hostname, name: 'Garou' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: `Garou ${day}`, displayName: 'Garou' }, challenge: bytes(challenge), pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, timeout: 120000 } }));
+  const c = await face(() => navigator.credentials.create({ publicKey: { rp: { id: location.hostname, name: 'FF2FF' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: `FF2FF ${day}`, displayName: 'FF2FF' }, challenge: bytes(challenge), pubKeyCredParams: [{ type: 'public-key', alg: -7 }], authenticatorSelection: { residentKey: 'required', userVerification: 'required' }, timeout: 120000 } }));
   return post(url, '/v1/signup', { id: c.id, client: b64(c.response.clientDataJSON), auth: b64(c.response.getAuthenticatorData()), key: b64(c.response.getPublicKey()) }, token);
 }
 export async function signIn(url = SERVER) {

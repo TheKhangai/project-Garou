@@ -148,7 +148,7 @@ async function lockScreen(request, db) {
   const last = u.lock && JSON.parse(u.lock); if (last?.key === key) return last.data; // nothing changed since the last answer
   const old = last?.old && last.key.endsWith(today) ? last.old : rows(await db.prepare(OLD).bind(u.id, from).all()); // shortcut: a set older than 90 days that is edited now shows in the widget tomorrow
   const state = toState([...old, ...rows(await db.prepare(FRESH).bind(u.id, from).all())], u.tz);
-  if (!state.profile) throw new HttpError(409, 'Garou аппаа нээж профайлаа бөглөөд сервертэй холбоно уу.');
+  if (!state.profile) throw new HttpError(409, 'FF2FF аппаа нээж профайлаа бөглөөд сервертэй холбоно уу.');
   const data = widget(state, today);
   await db.prepare('UPDATE users SET lock = ? WHERE id = ?').bind(JSON.stringify({ key, data, old }), u.id).run();
   return data;

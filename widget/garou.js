@@ -1,4 +1,4 @@
-// Garou lock screen widget for Scriptable (iOS 16+). Run it once in the app to enter the server address and the widget token.
+// FF2FF lock screen widget for Scriptable (iOS 16+). Run it once in the app to enter the server address and the widget token.
 const APP = 'https://thekhangai.github.io/project-Garou/', KEY = 'garou-widget';
 const SETUP = null; // the app puts { url, token } here when it copies the script
 if (SETUP) Keychain.set(KEY, JSON.stringify(SETUP));
@@ -6,7 +6,7 @@ const fm = FileManager.local(), CACHE = fm.joinPath(fm.documentsDirectory(), 'ga
 
 async function ask() {
   const a = new Alert();
-  a.title = 'Garou'; a.message = 'Аппын Тохиргооноос серверийн хаяг болон widget-ийн token-оо хуулж тавина уу.';
+  a.title = 'FF2FF'; a.message = 'Аппын Тохиргооноос серверийн хаяг болон widget-ийн token-оо хуулж тавина уу.';
   a.addTextField('https://garou….workers.dev'); a.addSecureTextField('Widget token');
   a.addAction('Хадгалах'); a.addCancelAction('Болих');
   if (await a.presentAlert() === -1) return false;
@@ -15,7 +15,7 @@ async function ask() {
   Keychain.set(KEY, JSON.stringify({ url, token }));
   return true;
 }
-async function say(text) { const a = new Alert(); a.title = 'Garou'; a.message = text; a.addAction('За'); await a.presentAlert(); }
+async function say(text) { const a = new Alert(); a.title = 'FF2FF'; a.message = text; a.addAction('За'); await a.presentAlert(); }
 
 // -> { data, at, error }. A failed request falls back to the last good answer.
 async function load() {
@@ -36,7 +36,7 @@ const isoDay = d => `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate()
 
 // The words, first line first: what to do now, how far along, what is left to eat.
 function words({ data: d, at, error }) {
-  if (!d) return { first: error, second: '', third: '', big: '–', small: 'Garou', stale: '' };
+  if (!d) return { first: error, second: '', third: '', big: '–', small: 'FF2FF', stale: '' };
   const t = new Date(at), old = Date.now() - at > 45 * 60000, clock = `${p2(t.getHours())}:${p2(t.getMinutes())}`;
   const stale = !old ? '' : isoDay(t) === isoDay(new Date()) ? clock : `${t.getMonth() + 1}/${t.getDate()} ${clock}`;
   const over = d.kcalLeft < 0 ? `${-d.kcalLeft} ккал илүү` : '';

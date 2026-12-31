@@ -553,8 +553,8 @@ const sheets = {
     <p class="dim">Google зөвхөн Gmail-ээр нэвтрүүлээд key-г өөрөө өгдөг зам гаргаагүй тул энэ нэг удаагийн хуулалт үлдэж байна. Key энэ утсанд л хадгалагдана. Үнэгүй эрхээр илгээсэн жин, хоол, дасгалын тоог Google бүтээгдэхүүнээ сайжруулахад ашигладаг.</p>`}`;
   },
   widget() {
-    return `${title('Lock screen widget')}${keys?.widget ? `<ol class="setup"><li><h3>Scriptable-д тавих</h3><p>App Store-оос <b>Scriptable</b> суулгасан байх ёстой. Код хуулагдаж, хоосон script нээгдэнэ. Тэнд <b>Paste</b> хийгээд нэрийг нь Garou болго.</p><a class="main" href="scriptable:///add" data-a="copy" data-v="widget">Код хуулаад нээх</a></li>
-    <li><h3>Lock screen дээр гаргах</h3><p>Lock screen дээр удаан дараад <b>Customize</b>, <b>Lock Screen</b>, <b>Add Widgets</b>, <b>Scriptable</b>. Нэмсэн widget дээрээ дараад Script-д нь Garou-г сонго.</p></li></ol>` : `<p>Өнөөдрийн дасгал, үлдсэн илчлэг, уураг утсаа онгойлгохгүйгээр харагдана.</p>${btn('link', busy ? 'Бэлдэж байна…' : 'Эхлэх', { cls: 'main', v: 'widget', more: busy ? 'disabled' : '' })}<p class="dim">Өмнө нэмсэн widget байвал кодыг нь дахин тавих хэрэгтэй болно.</p>`}`;
+    return `${title('Lock screen widget')}${keys?.widget ? `<ol class="setup"><li><h3>Scriptable-д тавих</h3><p>App Store-оос <b>Scriptable</b> суулгасан байх ёстой. Код хуулагдаж, хоосон script нээгдэнэ. Тэнд <b>Paste</b> хийгээд нэрийг нь FF2FF болго.</p><a class="main" href="scriptable:///add" data-a="copy" data-v="widget">Код хуулаад нээх</a></li>
+    <li><h3>Lock screen дээр гаргах</h3><p>Lock screen дээр удаан дараад <b>Customize</b>, <b>Lock Screen</b>, <b>Add Widgets</b>, <b>Scriptable</b>. Нэмсэн widget дээрээ дараад Script-д нь FF2FF-г сонго.</p></li></ol>` : `<p>Өнөөдрийн дасгал, үлдсэн илчлэг, уураг утсаа онгойлгохгүйгээр харагдана.</p>${btn('link', busy ? 'Бэлдэж байна…' : 'Эхлэх', { cls: 'main', v: 'widget', more: busy ? 'disabled' : '' })}<p class="dim">Өмнө нэмсэн widget байвал кодыг нь дахин тавих хэрэгтэй болно.</p>`}`;
   },
   settings() {
     const p = s.profile, st = S.syncStatus(), on = st.state !== 'off', word = { off: 'Холбоогүй', idle: st.at ? `${ago(st.at)} синк хийсэн` : 'Холбогдсон', syncing: 'Синк хийж байна', offline: 'Интернэтгүй', error: 'Алдаатай' }[st.state];
@@ -574,13 +574,13 @@ const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 
 // The connect QR opens Safari, but the installed app has its own storage: Safari only hands the code over. The part after # is never sent to a server.
 const code = decodeURIComponent(location.hash).match(/^#(https:\/\/[^\s~]+)~([\w-]{43})$/)?.slice(1).join(' ');
 if (code) history.replaceState(null, '', location.pathname);
-const handOver = () => `<header class="hello">${wolf(1, { art: 'alpha' })}<h1>Garou</h1><p>Холбох кодоо хуулаад Home Screen дээрх Garou аппдаа тавина.</p></header>
+const handOver = () => `<header class="hello">${wolf(1, { art: 'alpha' })}<h1>FF2FF</h1><p>Холбох кодоо хуулаад Home Screen дээрх FF2FF аппдаа тавина.</p></header>
   ${btn('copy', 'Код хуулах', { cls: 'main', v: 'code' })}
-  <ol><li>Garou-г суулгаагүй бол эхлээд Safari-ийн Share, <b>Add to Home Screen</b>-ийг дар.</li><li>Home Screen дээрх <b>Garou</b> icon-оос аппаа нээ.</li><li><b>Серверээс татах</b>, <b>Хуулсан кодоор холбох</b> дараад Paste-ийг зөвшөөр.</li></ol>
+  <ol><li>FF2FF-г суулгаагүй бол эхлээд Safari-ийн Share, <b>Add to Home Screen</b>-ийг дар.</li><li>Home Screen дээрх <b>FF2FF</b> icon-оос аппаа нээ.</li><li><b>Серверээс татах</b>, <b>Хуулсан кодоор холбох</b> дараад Paste-ийг зөвшөөр.</li></ol>
   <p class="dim">Код нь нууц үг шиг, хүнд бүү өг.</p>`;
 
 function start() {
-  return `<header class="hello">${wolf(1, { art: 'alpha' })}<h1>Garou</h1><p>Өнөөдөр юу өргөх, юу идэхийг датанаас чинь бодож хэлнэ.</p></header>
+  return `<header class="hello">${wolf(1, { art: 'alpha' })}<h1>FF2FF</h1><p>Өнөөдөр юу өргөх, юу идэхийг датанаас чинь бодож хэлнэ.</p></header>
   ${form('start', `${choice('start', 'sex', 'Хүйс', 'm', [['m', 'Эрэгтэй'], ['f', 'Эмэгтэй']])}<div class="two">${field('start', 'born', 'Төрсөн он', '', 'inputmode="numeric"')}${field('start', 'height', 'Өндөр, см', '')}${field('start', 'kg', 'Одоогийн жин, кг', '')}${field('start', 'goalKg', 'Хүрэх жин, кг', '')}</div>${choice('start', 'mode', 'Одоо юунд анхаарах вэ?', 'gain', MODE)}${choice('start', 'week', 'Долоо хоногт хэдэн өдөр дасгал хийх вэ?', 5, [[3, 3], [4, 4], [5, 5], [6, 6]])}${save('Эхлэх')}`)}
   <section class="again"><h2 class="head">Өмнө нь ашиглаж байсан уу?</h2>${btn('signin', 'Face ID-аар нэвтрэх', { more: busy ? 'disabled' : '' })}<details class="more"><summary>Кодоор эсвэл файлаас сэргээх</summary>${btn('pastecode', 'Хуулсан кодоор холбох')}<label class="btn file">Нөөцөөс сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label><details><summary>Гараар бичих</summary>${serverForm()}</details></details></section>
   <p class="dim">Бүртгэл үүсгэхгүйгээр шууд эхэлнэ. Дата чинь энэ утсанд хадгалагдана.</p>`;
@@ -780,7 +780,7 @@ const loadShortcut = () => shortcutFile ||= fetch('shortcut/Garou.shortcut').the
 const acts = {
   shortcut() {
     if (!(shortcutFile instanceof File)) { loadShortcut(); return toast('Файлаа бэлдэж байна. Дахин нэг дараарай.'); }
-    if (!navigator.canShare?.({ files: [shortcutFile] })) return toast('Энэ хөтөч файл дамжуулж чадахгүй. iPhone дээрх Garou аппаасаа дараарай.');
+    if (!navigator.canShare?.({ files: [shortcutFile] })) return toast('Энэ хөтөч файл дамжуулж чадахгүй. iPhone дээрх FF2FF аппаасаа дараарай.');
     navigator.clipboard.writeText(keys.ingest).catch(() => toast('Код хуулагдсангүй. Кодоо дахин хуулах дээр дар.'));
     navigator.share({ files: [shortcutFile] }).catch(e => { if (e.name !== 'AbortError') toast(`Цонх нээгдсэнгүй: ${e.name}`); });
   },
@@ -853,7 +853,7 @@ const acts = {
   },
   async copy(v) { try { await navigator.clipboard.writeText(v === 'code' ? code : keys[v]); toast('Хууллаа.'); } catch { toast('Хуулж чадсангүй. Текст дээр удаан дараад хуул.'); } },
   export() {
-    const file = new File([S.exportBackup()], `garou-${today}.json`, { type: 'application/json' });
+    const file = new File([S.exportBackup()], `ff2ff-${today}.json`, { type: 'application/json' });
     if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
     const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4);
   },
