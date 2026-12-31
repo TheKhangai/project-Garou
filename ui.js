@@ -406,9 +406,9 @@ const sheets = {
   },
   phone() {
     const at = S.healthAt(), url = keys?.ingest;
-    return `${title('Apple Health холбох')}${at ? `<p class="linked"><b>Холбогдсон.</b> Сүүлд ${ago(at).toLowerCase()} дата орсон.</p>` : '<p>Cronometer, OKOK хоёр дээрээ Apple Health-ийг асаасан байх ёстой. Доорх 4 алхмыг нэг л удаа хийнэ.</p>'}
-    ${url ? `<ol class="setup"><li><h3>Файлаа татах</h3><p>Safari нээгдэхэд <b>Download</b> дар. Код тань өөрөө хуулагдана.</p><a class="main" href="x-safari-${esc(S.syncStatus().url)}/shortcut" data-a="copy" data-v="ingest">Shortcut татах</a><p class="dim">Юу ч болохгүй бол <a href="${esc(S.syncStatus().url)}/shortcut" target="_blank" rel="noopener" data-a="copy" data-v="ingest">энд дар</a>.</p></li>
-    <li><h3>Shortcuts-д нэмэх</h3><p><b>Files</b> апп, <b>Downloads</b> дотор <b>Garou</b> файлыг удаан дараад <b>Share</b>, <b>Shortcuts</b> сонго. <b>Add Shortcut</b> дараад код асуухад нь <b>Paste</b> хийнэ.</p>${btn('copy', 'Кодоо дахин хуулах', { v: 'ingest' })}</li>
+    if (url) loadShortcut();
+    return `${title('Apple Health холбох')}${at ? `<p class="linked"><b>Холбогдсон.</b> Сүүлд ${ago(at).toLowerCase()} дата орсон.</p>` : '<p>Cronometer, OKOK хоёр дээрээ Apple Health-ийг асаасан байх ёстой. Доорх 3 алхмыг нэг л удаа хийнэ.</p>'}
+    ${url ? `<ol class="setup"><li><h3>Shortcuts-д нэмэх</h3><p>Гарч ирэх цонхноос <b>Shortcuts</b> сонгоод <b>Add Shortcut</b> дар. Код асуухад <b>Paste</b> хийнэ, код өөрөө хуулагдана.</p>${btn('shortcut', 'Shortcut нэмэх', { cls: 'main' })}<p class="dim">Shortcuts харагдахгүй бол <b>Save to Files</b> дараад, Files апп дотор файлыг удаан дарж <b>Share</b>, <b>Shortcuts</b> сонго.</p>${btn('copy', 'Кодоо дахин хуулах', { v: 'ingest' })}</li>
     <li><h3>Зөвшөөрөл өгөх</h3><p>iPhone асуух бүрт <b>Allow</b>, төгсгөлд нь <b>Always Allow</b> дар. Дараа нь энд буцаж ирэхэд дата чинь орсон байна.</p><a class="btn" href="shortcuts://run-shortcut?name=Garou">Ажиллуулах</a></li>
     <li><h3>Өөрөө ажилладаг болгох</h3><p><b>App</b>, <b>Cronometer</b>, <b>Is Closed</b>, <b>Run Immediately</b>, Next, <b>Garou</b>. Үүнийг Apple зөвхөн таны гараар хийлгэдэг.</p><a class="btn" href="shortcuts://create-automation">Automation нээх</a></li></ol>`
     : `${btn('link', busy ? 'Бэлдэж байна…' : at ? 'Дахин холбох' : 'Эхлэх', { cls: at ? 'btn' : 'main', v: 'ingest', more: busy ? 'disabled' : '' })}${at ? '<p class="dim">Дахин холбовол өмнөх Shortcut ажиллахаа болино.</p><a class="btn" href="shortcuts://run-shortcut?name=Garou">Одоо шинэчлэх</a>' : ''}`}
@@ -600,7 +600,17 @@ async function ask(q) {
 }
 
 // ---------- taps ----------
+// Handed to the share sheet as a file: an installed iPhone app that opens the file's address ends on a blank page or a page of text.
+// Fetched when the sheet opens, because iOS only shares straight from the tap.
+let shortcutFile;
+const loadShortcut = () => shortcutFile ||= fetch('shortcut/Garou.shortcut').then(r => r.ok ? r.blob() : Promise.reject()).then(b => shortcutFile = new File([b], 'Garou.shortcut', { type: 'application/octet-stream' })).catch(() => { shortcutFile = null; });
 const acts = {
+  shortcut() {
+    if (!(shortcutFile instanceof File)) { loadShortcut(); return toast('Файлаа бэлдэж байна. Дахин нэг дараарай.'); }
+    if (!navigator.canShare?.({ files: [shortcutFile] })) return toast('Энэ хөтөч файл дамжуулж чадахгүй. iPhone дээрх Garou аппаасаа дараарай.');
+    navigator.clipboard.writeText(keys.ingest).catch(() => toast('Код хуулагдсангүй. Кодоо дахин хуулах дээр дар.'));
+    navigator.share({ files: [shortcutFile] }).catch(e => { if (e.name !== 'AbortError') toast(`Цонх нээгдсэнгүй: ${e.name}`); });
+  },
   brief: () => brief(true), newchat() { chat = []; render(); scrollTo(0, 0); },
   tab: go, back, seg(v) { seg = v; render(); }, shade(v) { shade = v; render(); }, more() { keep({ more: (ui.more || 30) + 30 }); render(); },
   open(v) { const i = v.indexOf('|'); find = ''; i < 0 ? open(v) : open(v.slice(0, i), v.slice(i + 1)); },
