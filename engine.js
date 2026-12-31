@@ -123,18 +123,32 @@ export const bmr = p => 10 * p.kg + 6.25 * p.height - 5 * p.age + (p.sex === 'f'
 // kcal stored in one kg of weight change, given current fat mass (Forbes partition; 9441 kcal/kg fat, 1816 kcal/kg lean)
 export const density = fatKg => (9441 * fatKg + 1816 * 10.4) / (fatKg + 10.4);
 
-// A clear jump in intake moves water, glycogen and gut content within days; a straight line takes that for tissue and the expenditure comes out too low.
-// Finds the day of the jump and expects 0.5 +- 0.4 kg for 500 kcal. shortcut: that size is our own cautious guess, refine it with real logs.
-function waterShift(food) {
-  let best = { t: 0 };
-  for (let i = 4; i <= food.length - 4; i++) {
-    const a = food.slice(0, i).map(x => x[1]), b = food.slice(i).map(x => x[1]), d = mean(b) - mean(a), t = Math.abs(d) / Math.max(1, Math.hypot(sd(a) / Math.sqrt(a.length), sd(b) / Math.sqrt(b.length)));
-    if (t > best.t) best = { t, d, at: (food[i][0] - food[0][0]) / (food.at(-1)[0] - food[0][0]) };
+// Expenditure, followed day by day (a Kalman filter). It keeps four unknowns and corrects them with every weigh-in, each by how sure it is:
+// tissue weight, daily expenditure, today's salt-and-water error (fades by a quarter a day), and the kg of water and gut content that 500 kcal more food brings.
+// Known and put in directly: food and cardio of each day, and 22 kcal a day for each kg gained. A day without food counts as a usual day, with more doubt.
+// shortcut: the noise sizes are set for a home scale and checked on made-up people only; fit them to real logs once there are some.
+const NOISE = { scale: 0.45, salt: 0.35, fade: 0.75, drift: 20, food: 60, noFood: 250 };
+export function energy(list, prior, priorSe, rho) { // list: one { kg?, kcal?, burn } for every day, oldest first
+  const N = NOISE, ate = list.filter(d => d.kcal !== undefined).map(d => d.kcal), usual = mean(ate), before = mean(ate.slice(0, 7));
+  let x = null, P, food = before, H;
+  for (let n = 0; n < list.length; n++) {
+    const d = list[n]; H = [1, 0, 1, (food - before) / 500];
+    if (!x) { if (d.kg === undefined) continue; x = [d.kg, prior, 0, 0.5]; P = [[1.5, 0, 0, 0], [0, priorSe ** 2, 0, 0], [0, 0, N.salt ** 2 / (1 - N.fade ** 2), 0], [0, 0, 0, 0.16]]; }
+    if (d.kg !== undefined) {
+      const PH = P.map(r => dot(r, H)), miss = d.kg - dot(H, x); let S = dot(H, PH) + N.scale ** 2;
+      const z = Math.abs(miss) / Math.sqrt(S); if (z > 3) S *= (z / 3) ** 2; // a weigh-in that far off (clothes, a slip) counts for less
+      const K = PH.map(v => v / S); x = x.map((v, i) => v + K[i] * miss); P = P.map((r, i) => r.map((v, j) => v - K[i] * PH[j]));
+    }
+    if (n === list.length - 1) break; // the last day is today: its food is not over
+    const eat = d.kcal ?? usual, gain = (eat - d.burn - x[1]) / rho, F = [[1, -1 / rho, 0, 0], [0, 1 - 22 / rho, 0, 0], [0, 0, N.fade, 0], [0, 0, 0, 1]];
+    x = [x[0] + gain, x[1] + 22 * gain, N.fade * x[2], x[3]];
+    const FP = F.map(r => P[0].map((_, j) => r.reduce((t, v, k) => t + v * P[k][j], 0))); P = FP.map(r => F.map(f => dot(r, f)));
+    P[0][0] += ((d.kcal === undefined ? N.noFood : N.food) / rho) ** 2; P[1][1] += N.drift ** 2; P[2][2] += N.salt ** 2;
+    food += 0.25 * (eat - food);
   }
-  if (best.t < 5 || Math.abs(best.d) < 200) return { kg: 0, se: 0, at: 0 };
-  const size = Math.min(1.5, Math.abs(best.d) / 500);
-  return { kg: 0.5 * size * Math.sign(best.d), se: 0.4 * size, at: best.at };
+  return { kg: x[0] + x[3] * H[3], tdee: x[1], se: Math.sqrt(P[1][1]), water: x[3] * H[3] };
 }
+const dot = (a, b) => a.reduce((t, v, i) => t + v * b[i], 0);
 
 // adapt: kcal of extra expenditure per kg gained. 0 means intake is re-adjusted as weight moves (following the plan).
 export function project({ kg, fatKg, kcal, tdee, goal, days = 364, adapt = 22 }) {
@@ -266,6 +280,16 @@ export function plate(left, hour) {
   return { rice, chicken };
 }
 
+// The rest of today in plain foods: carbs from rice (and pasta when there is a lot), then eggs for fat, chicken for the protein still missing. USDA values, cooked.
+const FOOD = { rice: [2.7, 28, 0.3], pasta: [6, 31, 1], chicken: [31, 0, 3.6], egg: [13, 1, 10] }; // protein, carbs, fat per 100 g
+export function meals(left) {
+  const ten = x => Math.max(0, Math.round(x / 10) * 10), c = Math.max(0, left.carbs), g = { rice: ten((c > 140 ? c / 2 : c) / 0.28), pasta: c > 140 ? ten(c / 2 / 0.31) : 0, egg: 0, chicken: 0 };
+  const sum = k => Object.entries(g).reduce((t, [f, x]) => t + x * FOOD[f][k] / 100, 0);
+  g.egg = 50 * Math.max(0, Math.min(6, Math.floor((left.oil - sum(2)) / 6.5), Math.floor((left.protein - sum(0)) / 6.5)));
+  g.chicken = ten((left.protein - sum(0)) / 0.31);
+  return { ...g, protein: sum(0), carbs: sum(1), oil: sum(2), kcal: 4 * (sum(0) + sum(1)) + 9 * sum(2) };
+}
+
 export const PACE = { gain: [0.25, 0.35, 0.5], hold: [-0.15, 0, 0.15], cut: [-1, -0.7, -0.4] }; // % of body weight per week
 
 export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [], partial = {} }, today) {
@@ -278,8 +302,8 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
   const kgPts = series(days, 'kg', from, today), kgTrend = trend(kgPts);
   const weightOk = !!kgTrend && kgTrend.n >= 8 && kgTrend.span >= 13;
   const t0 = dayNum(today);
-  const kg = weightOk ? kgTrend.at(t0) : mean(allKg.slice(-5).map(p => p[1]));
-  out.kg = kg; out.enough.weight = weightOk;
+  let kg = weightOk ? kgTrend.at(t0) : mean(allKg.slice(-5).map(p => p[1]));
+  out.enough.weight = weightOk;
 
   // body fat: scale if present, else waist formula, else a population guess
   const bia = series(days, 'fat', addDays(today, -13), today).map(p => p[1]);
@@ -287,17 +311,16 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
   const waist = waists.at(-1)?.[1];
   out.fatFrom = bia.length ? 'scale' : waist ? 'waist' : 'guess';
   const fatPct = clamp(bia.length ? mean(bia) : waist ? rfm(profile.sex, profile.height, waist) : profile.sex === 'f' ? 28 : 20, 4, 60);
-  const fatKg = kg * fatPct / 100, rho = density(fatKg);
-  Object.assign(out, { fatPct, fatKg, leanKg: kg - fatKg, waist });
+  const rho = density(kg * fatPct / 100);
 
   // expenditure: formula first, corrected by what weight did at the logged intake
   const p = { ...profile, kg };
   const steps = series(days, 'steps', from, yesterday).map(x => x[1]);
   const trainDays = new Set(sets.filter(s => s.date >= from && s.date <= today).map(s => s.date)).size / 4;
   const runs = cardio.filter(c => c.date >= from && c.date <= today), burnt = d => runs.filter(c => c.date > addDays(today, -d)).reduce((t, c) => t + cardioKcal(c, kg), 0) / d;
-  const burn = burnt(28), burnNow = burnt(14); // kcal a day
+  const burnNow = burnt(14); // kcal a day
   out.cardio = { week: runs.filter(c => c.date > addDays(today, -7)).reduce((t, c) => t + c.min, 0), burn: burnNow, times: runs.filter(c => c.date > addDays(today, -7)).length };
-  const prior = KEEP * burn + bmr(p) * 1.3 + (steps.length ? mean(steps) : 6000) * 0.0005 * kg + trainDays * 250 / 7;
+  const prior = bmr(p) * 1.3 + (steps.length ? mean(steps) : 6000) * 0.0005 * kg + trainDays * 250 / 7;
   const priorSe = 300;
   const eaten = series(days, 'kcal', from, yesterday);
   // below half: almost certainly a half-logged day; also a low day last imported before its evening, whose dinner is not in yet
@@ -309,13 +332,16 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
   const kcal = full.length ? mean(full.map(x => x[1])) : null;
   let tdee = prior, tdeeSe = priorSe;
   if (weightOk && intakeOk) {
-    const w = waterShift(full), obs = kcal - (kgTrend.slope - w.kg * 6 * w.at * (1 - w.at) / kgTrend.span) * rho, water = w.se * 6 * w.at * (1 - w.at) / kgTrend.span * rho; // slope that a step of that size at that point puts into a straight line
-    out.water = w.kg;
-    const obsSe = Math.hypot(kgTrend.se * rho, sd(full.map(x => x[1])) / Math.sqrt(full.length) * Math.sqrt(1 - full.length / 28), 50, water);
-    const a = 1 / priorSe ** 2, b = 1 / obsSe ** 2;
-    tdee = (prior * a + obs * b) / (a + b); tdeeSe = Math.sqrt(1 / (a + b));
+    const ok = d => { const v = days[d]?.kcal; return Number.isFinite(v) && v >= prior * 0.5 && !(partial[d] && v < usual * 0.8) ? v : undefined; }, first = Object.keys(days).filter(d => d >= addDays(today, -84) && Number.isFinite(days[d].kg)).sort()[0];
+    const list = Array.from({ length: t0 - dayNum(first) + 1 }, (_, i) => { const d = addDays(first, i); return { kg: Number.isFinite(days[d]?.kg) ? days[d].kg : undefined, kcal: ok(d), burn: 0 }; });
+    const walk = series(days, 'steps', first, yesterday), usualWalk = walk.length ? mean(walk.map(x => x[1])) : 0, step = KEEP * 0.0005 * kg; // more or fewer steps than usual are a known change too
+    for (const [n, v] of walk) list[n - dayNum(first)].burn += step * (v - usualWalk);
+    for (const c of cardio) { const d = list[dayNum(c.date) - dayNum(first)]; if (d) d.burn += KEEP * cardioKcal(c, kg); }
+    const e = energy(list, prior, priorSe, rho), lately = walk.filter(x => x[0] >= t0 - 14).map(x => x[1]); tdee = e.tdee + (lately.length >= 4 ? step * (mean(lately) - usualWalk) : 0); tdeeSe = e.se; kg = e.kg; out.water = Math.abs(e.water) >= 0.2 ? e.water : 0;
   }
-  tdee += KEEP * (burnNow - burn); // cardio started or dropped lately is not in the four-week average yet
+  tdee += KEEP * burnNow;
+  const fatKg = kg * fatPct / 100;
+  Object.assign(out, { kg, fatPct, fatKg, leanKg: kg - fatKg, waist });
   Object.assign(out, { tdee, tdeeSe, kcal, measured: weightOk && intakeOk });
 
   const ctx = out.ctx = { bodyKg: kg, smithBar: profile.smithBar || 0 };
@@ -329,7 +355,9 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
   out.proteinTarget = [out.macro.protein, Math.max(2.2 * kg, out.macro.protein)];
 
   // pace and projection
-  if (weightOk) { out.pace = kgTrend.slope * 7 / kg * 100; out.paceSe = kgTrend.se * 7 / kg * 100; }
+  // with food logged the energy balance gives the pace of tissue, about three times closer than a line through the scale, which water bends
+  if (out.measured) { out.pace = (kcal - tdee) * 7 / rho / kg * 100; out.paceSe = tdeeSe * 7 / rho / kg * 100; }
+  else if (weightOk) { out.pace = kgTrend.slope * 7 / kg * 100; out.paceSe = kgTrend.se * 7 / kg * 100; }
   if (kcal) {
     const run = (k, t) => project({ kg, fatKg, kcal: k, tdee: t, goal: profile.goalKg });
     out.habit = run(kcal, tdee);
@@ -601,7 +629,7 @@ function rank({ days, sets, profile, exercises }, a, today) {
 }
 
 // ---------- today ----------
-export const SESSIONS = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'Upper', lower: 'Lower' };
+export const SESSIONS = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'Upper', lower: 'Lower', full: 'Full body' };
 const two = ids => ids.split(' ').map(ex => ({ ex, sets: 2 }));
 export const DEFAULT_PLAN = {
   days: { 1: 'push', 2: 'pull', 3: 'legs', 5: 'upper', 6: 'lower' }, // weekday, 0 = Sunday
@@ -612,6 +640,13 @@ export const DEFAULT_PLAN = {
     upper: two('bench smithincline fly dbpress cablelateral ohext pulldown widerow cablerow curl supination'),
     lower: two('squat sldl legpress legext legcurl adduction smithcalf crunch'),
   },
+};
+const week = (...l) => Object.fromEntries(l), D = DEFAULT_PLAN.sessions;
+export const PLANS = { // by training days a week; the same lifts, so changing days later keeps every history
+  3: { days: week([1, 'full'], [3, 'full'], [5, 'full']), sessions: { full: two('squat bench pulldown sldl dbpress cablerow cablelateral smithcalf crunch') } },
+  4: { days: week([1, 'upper'], [2, 'lower'], [4, 'upper'], [5, 'lower']), sessions: { upper: D.upper, lower: D.lower } },
+  5: DEFAULT_PLAN,
+  6: { days: week([1, 'push'], [2, 'pull'], [3, 'legs'], [4, 'push'], [5, 'pull'], [6, 'legs']), sessions: { push: D.push, pull: D.pull, legs: D.legs } },
 };
 const weekday = date => (dayNum(date) + 4) % 7;
 

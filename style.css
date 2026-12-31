@@ -268,3 +268,14 @@ a.main { text-decoration: none; } .main + .btn { margin-top: 12px; } .proof td +
   @keyframes forge { from { opacity: 0; transform: scale(1.7); letter-spacing: .12em; filter: blur(18px) brightness(3); } 60% { opacity: 1; } } @keyframes shine { to { background-position: 0 0; } } @keyframes show { from { opacity: 0; } } @keyframes old { 0% { opacity: 0; } 30%, 82% { opacity: .5; } 100% { opacity: 0; transform: translateY(6px); } }
 }
 .review li small { min-width: 0; } .key { margin: 8px 0 0; }
+
+/* cards and small charts */
+.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } section.bare { padding: 0; background: none; box-shadow: none; border: 0; }
+.card { display: grid; gap: 10px; align-content: space-between; min-height: 148px; padding: 14px 14px 12px; border-radius: 22px; background: linear-gradient(#17181b, #0f1012); text-align: left; transition: transform .15s; } .card:active { transform: scale(.98); }
+.card > b { color: var(--c); font-size: 15px; } .card .v { color: var(--ink2); font-size: 14px; white-space: nowrap; } .card .num { font-size: 27px; line-height: 1; color: var(--ink); } .card .none { color: var(--ink3); font-size: 14px; }
+.spark { width: 100%; height: auto; overflow: visible; } .spark path { fill: none; stroke: var(--c, var(--ink)); stroke-width: 2.2; stroke-linecap: round; } .spark .under { fill: var(--c, var(--ink)); opacity: .14; stroke: none; } .spark circle { fill: var(--c, var(--ink)); }
+.spark rect { fill: var(--c, #b9bab8); opacity: .34; } .spark rect.met { opacity: 1; } .review .spark { width: 84px; flex: none; align-self: center; } .review li i { display: block; }
+.chart .halo { fill: var(--c, var(--ink)); opacity: .22; stroke: none; } .chart .line:not(.dash) { filter: drop-shadow(0 3px 7px color-mix(in srgb, var(--c, #fff) 45%, transparent)); }
+.full > * + * { margin-top: 18px; } .again { display: grid; gap: 8px; justify-items: start; } .again .more { width: 100%; }
+.asks .chips { gap: 10px; } .asks .chip { padding: 10px 16px; border-radius: 22px; text-align: left; } .chat .model { display: grid; gap: 10px; min-width: 0; } .chat .model h3 { margin-top: 8px; } .chat > .dim { font-size: 14px; margin-top: -12px; } .chat .kinds li::before { display: none; } .chat .kinds { margin: 0; } .chat .kinds b { color: var(--ink); font-weight: 600; }
+.spark rect, .spark circle { stroke: none; } .state i svg { width: 28px; height: 28px; }

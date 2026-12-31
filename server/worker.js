@@ -1,7 +1,8 @@
 import { addDays, parseHealth, widget } from '../engine.js';
 import { clean, fromDays, toState } from '../records.js';
+import { checkNew, checkSigned } from './passkey.js';
 
-const MAX_BODY = 1_000_000, MAX_CHANGES = 500, MAX_IMPORT = 5000, MAX_RECORDS = 50_000, PAGE = 500;
+const MAX_BODY = 1_000_000, MAX_CHANGES = 500, MAX_IMPORT = 5000, MAX_RECORDS = 50_000, PAGE = 500, MAX_USERS = 100, ASKS = 15; // the last two share out the free plan, see README
 const SHORTCUT = 'https://thekhangai.github.io/project-Garou/shortcut/Garou.shortcut';
 const ORIGIN = /^(https:\/\/thekhangai\.github\.io|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 
@@ -44,15 +45,56 @@ function writes(db, userId, changes) {
 }
 const record = r => ({ kind: r.kind, id: r.id, value: r.value === null ? null : JSON.parse(r.value), at: r.at, ...(!r.hand && { src: 'import' }) });
 
-async function room(db, userId, more) {
-  const { n } = await db.prepare('SELECT count(*) n FROM records WHERE user_id = ?').bind(userId).first();
+async function room(db, u, more) { // counting reads every record, and reads are what the free plan runs out of: seq is never below the count, and past it one write in twenty counts
+  if (u.seq + more <= MAX_RECORDS || Math.random() > 0.05) return;
+  const { n } = await db.prepare('SELECT count(*) n FROM records WHERE user_id = ?').bind(u.id).first();
   if (n + more > MAX_RECORDS) throw new HttpError(413, 'Серверийн багтаамж дүүрсэн.');
+}
+
+async function json(request) {
+  let b; try { b = JSON.parse(await readBody(request)); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'Хүсэлт JSON биш байна.'); }
+  if (b === null || typeof b !== 'object') throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
+  return b;
+}
+
+// ---------- accounts ----------
+const LIFE = 5 * 60_000;
+async function slow(request, env) { // the only routes open to strangers
+  if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'local' })).success) throw new HttpError(429, 'Хэт олон оролдлоо. Нэг минутын дараа дахин үз.');
+}
+async function challenge(request, db, env) {
+  await slow(request, env); const id = newToken(), now = Date.now();
+  await db.batch([db.prepare('DELETE FROM challenges WHERE created < ?').bind(now - LIFE), db.prepare('INSERT INTO challenges (id, created) VALUES (?, ?)').bind(id, now)]);
+  return { challenge: id };
+}
+const spend = async (db, id) => { // each challenge once
+  const gone = id && await db.prepare('DELETE FROM challenges WHERE id = ? AND created >= ? RETURNING id').bind(id, Date.now() - LIFE).first();
+  if (!gone) throw new HttpError(401, 'Баталгаажуулалт хүчингүй боллоо. Дахин оролд.');
+};
+async function signup(request, db, env) {
+  await slow(request, env);
+  const mine = request.headers.has('authorization') ? await user(request, db, 'app') : null, b = await json(request);
+  await spend(db, await checkNew(b, ORIGIN)); const now = Date.now();
+  const add = id => db.prepare('INSERT INTO passkeys (id, user_id, key, created) VALUES (?, ?, ?, ?)').bind(b.id, id, b.key, now);
+  if (mine) { await add(mine.id).run(); return { added: true }; }
+  if ((await db.prepare('SELECT count(*) n FROM users').first()).n >= MAX_USERS) throw new HttpError(503, 'Одоогоор шинэ бүртгэлийн тоо дүүрсэн. Аппыг бүртгэлгүйгээр ашиглаж болно.');
+  const id = crypto.randomUUID(), token = newToken();
+  await db.batch([db.prepare('INSERT INTO users (id, created) VALUES (?, ?)').bind(id, now), add(id), db.prepare("INSERT INTO tokens (hash, user_id, scope, created) VALUES (?, ?, 'app', ?)").bind(await sha256(token), id, now)]);
+  return { token };
+}
+async function signin(request, db, env) {
+  await slow(request, env); const b = await json(request);
+  const row = typeof b.id === 'string' && await db.prepare('SELECT user_id, key FROM passkeys WHERE id = ?').bind(b.id).first(); if (!row) throw new HttpError(401, 'Энэ бүртгэл серверт алга. Шинээр бүртгүүлнэ үү.');
+  await spend(db, await checkSigned(b, row.key, ORIGIN)); const token = newToken(), now = Date.now();
+  await db.batch([db.prepare("INSERT INTO tokens (hash, user_id, scope, created) VALUES (?, ?, 'app', ?)").bind(await sha256(token), row.user_id, now),
+    db.prepare("DELETE FROM tokens WHERE user_id = ?1 AND scope = 'app' AND hash NOT IN (SELECT hash FROM tokens WHERE user_id = ?1 AND scope = 'app' ORDER BY created DESC LIMIT 5)").bind(row.user_id)]); // five phones at most
+  return { token };
 }
 
 async function sync(request, db) {
   const u = await user(request, db, 'app');
-  let b; try { b = JSON.parse(await readBody(request)); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'Хүсэлт JSON биш байна.'); }
-  if (!Number.isSafeInteger(b?.since) || b.since < 0 || !Array.isArray(b.changes)) throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
+  const b = await json(request);
+  if (!Number.isSafeInteger(b.since) || b.since < 0 || !Array.isArray(b.changes)) throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
   if (b.changes.length > MAX_CHANGES) throw new HttpError(413, `Нэг удаад ${MAX_CHANGES}-аас олон бичлэг илгээж болохгүй.`);
   const now = Date.now(), index = [], good = [];
   b.changes.forEach((r, i) => {
@@ -61,7 +103,7 @@ async function sync(request, db) {
   });
   const batch = [];
   if (good.length) {
-    await room(db, u.id, good.length);
+    await room(db, u, good.length);
     const { json, statements } = writes(db, u.id, good);
     // CROSS JOIN fixes the order: a plain JOIN read every record once per change and used up the free 5 million rows a day
     batch.push(...statements, db.prepare(`SELECT c.key i, r.kind, r.id, r.value, r.at, r.hand FROM json_each(?2) c CROSS JOIN records r ON r.user_id = ?1 AND r.kind = c.value->>'kind' AND r.id = c.value->>'id'`).bind(u.id, json));
@@ -82,31 +124,33 @@ async function health(request, db) {
   let parsed; try { parsed = parseHealth(text); } catch (e) { throw new HttpError(400, e.message); }
   const now = Date.now(), changes = fromDays(parsed.days, true).map(r => ({ ...r, value: clean(r), at: now }));
   if (changes.length > MAX_IMPORT) throw new HttpError(413, 'Нэг удаад хэт олон өдөр илгээсэн байна.');
-  if (!changes.length) return { days: 0, count: 0, changed: 0 };
-  await room(db, u.id, changes.length);
-  const res = await db.batch(writes(db, u.id, changes).statements);
-  return { days: new Set(changes.map(r => r.id.slice(0, 10))).size, count: changes.length, changed: res[1].meta.changes };
+  // the Shortcut sends the same two weeks many times a day: what the server already has is not written again, so the widget's cached answer stays good
+  const have = changes.length ? (await db.prepare(`SELECT c.key i, r.value, r.hand FROM json_each(?2) c CROSS JOIN records r ON r.user_id = ?1 AND r.kind = 'day' AND r.id = c.value`).bind(u.id, JSON.stringify(changes.map(r => r.id))).all()).results : [];
+  const known = new Set(have.filter(h => h.hand || h.value === JSON.stringify(changes[h.i].value)).map(h => h.i)), fresh = changes.filter((_, i) => !known.has(i)), done = changed => ({ days: new Set(changes.map(r => r.id.slice(0, 10))).size, count: changes.length, changed });
+  if (!fresh.length) return done(0);
+  await room(db, u, fresh.length);
+  return done((await db.batch(writes(db, u.id, fresh).statements))[1].meta.changes);
 }
 
 const rows = r => r.results.map(record);
 
-// Only what the engine's widget() looks at: 90 days, plus older rows that still decide a number (last five weigh-ins, first day,
-// each exercise's heaviest, latest and first sets). Parsing years of sets would pass the free plan's 10 ms of CPU.
-const RECENT = `WITH s AS (SELECT id, value->>'ex' ex, value->>'date' date, value->>'kg' kg FROM records WHERE user_id = ?1 AND kind = 'set' AND value IS NOT NULL)
-  SELECT kind, id, value, at, hand FROM records WHERE user_id = ?1 AND value IS NOT NULL AND (kind NOT IN ('day', 'set')
-    OR (kind = 'day' AND (id >= ?2 OR id = (SELECT min(id) FROM records WHERE user_id = ?1 AND kind = 'day' AND value IS NOT NULL)
-      OR id IN (SELECT id FROM records WHERE user_id = ?1 AND kind = 'day' AND value IS NOT NULL AND id LIKE '%:kg' ORDER BY id DESC LIMIT 5)))
-    OR (kind = 'set' AND id IN (SELECT id FROM s WHERE date >= ?2
-      UNION SELECT id FROM (SELECT id, row_number() OVER (PARTITION BY ex ORDER BY kg DESC) heaviest, rank() OVER (PARTITION BY ex ORDER BY date DESC) latest, rank() OVER (PARTITION BY ex ORDER BY date) first FROM s) WHERE 1 IN (heaviest, latest, first))))
-  ORDER BY seq`;
+// Only what the engine's widget() looks at. The free plan counts every row a query passes and allows 10 ms of CPU, so:
+// FRESH, on each change: profile, goals and the last 90 days, straight from the indexes.
+// OLD, once a day and kept with the answer: older rows that still decide a number (first day, last five weigh-ins, each exercise's heaviest, latest and first sets).
+const ROW = 'SELECT kind, id, value, at, hand, seq FROM records WHERE user_id = ?1 AND value IS NOT NULL AND kind =';
+const FRESH = `${ROW.replace('kind =', "kind IN ('profile', 'custom', 'goal', 'cardio')")} UNION ALL ${ROW} 'day' AND id >= ?2 UNION ALL ${ROW.replace('records', 'records INDEXED BY records_sets')} 'set' AND value->>'date' >= ?2`;
+const OLD = `WITH e AS MATERIALIZED (SELECT value->>'ex' ex, max(value->>'date') last, min(value->>'date') first, max(value->>'kg') top FROM records WHERE user_id = ?1 AND kind = 'set' AND value IS NOT NULL AND value->>'date' < ?2 GROUP BY 1)
+  SELECT * FROM (${ROW} 'day' AND id < ?2 ORDER BY id LIMIT 1) UNION SELECT * FROM (${ROW} 'day' AND id < ?2 AND id LIKE '%:kg' ORDER BY id DESC LIMIT 5)
+  UNION SELECT r.kind, r.id, r.value, r.at, r.hand, r.seq FROM records r CROSS JOIN e ON e.ex = r.value->>'ex' WHERE r.user_id = ?1 AND r.kind = 'set' AND r.value IS NOT NULL AND r.value->>'date' < ?2 AND (r.value->>'date' IN (e.last, e.first) OR r.value->>'kg' = e.top)`;
 
 async function lockScreen(request, db) {
-  const u = await user(request, db, 'widget'), today = new Date(Date.now() + u.tz * 60000).toISOString().slice(0, 10), key = `${u.seq} ${today}`;
+  const u = await user(request, db, 'widget'), today = new Date(Date.now() + u.tz * 60000).toISOString().slice(0, 10), key = `${u.seq} ${today}`, from = addDays(today, -90);
   const last = u.lock && JSON.parse(u.lock); if (last?.key === key) return last.data; // nothing changed since the last answer
-  const state = toState(rows(await db.prepare(RECENT).bind(u.id, addDays(today, -90)).all()), u.tz);
+  const old = last?.old && last.key.endsWith(today) ? last.old : rows(await db.prepare(OLD).bind(u.id, from).all()); // shortcut: a set older than 90 days that is edited now shows in the widget tomorrow
+  const state = toState([...old, ...rows(await db.prepare(FRESH).bind(u.id, from).all())], u.tz);
   if (!state.profile) throw new HttpError(409, 'Garou аппаа нээж профайлаа бөглөөд сервертэй холбоно уу.');
   const data = widget(state, today);
-  await db.prepare('UPDATE users SET lock = ? WHERE id = ?').bind(JSON.stringify({ key, data }), u.id).run();
+  await db.prepare('UPDATE users SET lock = ? WHERE id = ?').bind(JSON.stringify({ key, data, old }), u.id).run();
   return data;
 }
 
@@ -127,23 +171,23 @@ async function backup(request, db) {
 
 async function erase(request, db) {
   const { id } = await user(request, db, 'app');
-  await db.batch(['DELETE FROM records WHERE user_id = ?', 'DELETE FROM tokens WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map(q => db.prepare(q).bind(id)));
+  await db.batch(['DELETE FROM records WHERE user_id = ?', 'DELETE FROM passkeys WHERE user_id = ?', 'DELETE FROM tokens WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map(q => db.prepare(q).bind(id)));
   return { deleted: true };
 }
 
-// The coach's model runs on this account's free Workers AI allowance (10,000 neurons a day, about 70 per question), so nobody needs a key.
+// The coach's model runs on this account's free Workers AI allowance (10,000 neurons a day, about 50 per question), so nobody needs a key.
 const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/aisingapore/gemma-sea-lion-v4-27b-it']; // best Mongolian of the free ones, compared 2026-12-31
 const text = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
-async function coach(request, db, ai) {
-  await user(request, db, 'app');
-  let b; try { b = JSON.parse(await readBody(request)); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'Хүсэлт JSON биш байна.'); }
-  if (!text(b?.system, 60_000) || !Array.isArray(b.messages) || !b.messages.length || b.messages.length > 12 || !b.messages.every(m => ['user', 'assistant'].includes(m?.role) && text(m.content, 8000))) throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
+async function coach(request, db, { AI: ai }) {
+  const u = await user(request, db, 'app'), b = await json(request);
+  if (!text(b.system, 60_000) || !Array.isArray(b.messages) || !b.messages.length || b.messages.length > 12 || !b.messages.every(m => ['user', 'assistant'].includes(m?.role) && text(m.content, 8000))) throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
+  const day = new Date().toISOString().slice(0, 10), used = u.asks?.startsWith(day) ? +u.asks.slice(11) : 0; // shortcut: two questions at the same moment may count as one
+  if (used >= ASKS) throw new HttpError(429, `Өдрийн ${ASKS} асуултаа асуучихжээ. Өглөө 8 цагаас дахин асууна.`);
+  await db.prepare('UPDATE users SET asks = ? WHERE id = ?').bind(`${day} ${used + 1}`, u.id).run();
   const messages = [{ role: 'system', content: b.system }, ...b.messages.map(({ role, content }) => ({ role, content }))];
   for (const model of MODELS) {
-    try {
-      const r = await ai.run(model, { messages, max_tokens: 1200, temperature: 0.4, chat_template_kwargs: { enable_thinking: false } }), c = r.choices?.[0];
-      const answer = c?.finish_reason === 'stop' && c.message?.content?.trim(); // cut off at the limit usually means it got stuck repeating itself
-      if (answer) return { text: answer };
+    try { // passed on as it is written: the first words are there in a second, the whole answer takes ten
+      return new Response(await ai.run(model, { messages, stream: true, max_tokens: 700, temperature: 0.3, chat_template_kwargs: { enable_thinking: false } }), { headers: { 'content-type': 'text/event-stream' } });
     } catch (e) {
       if (/neurons|4006/i.test(e.message)) throw new HttpError(429, 'Өнөөдрийн үнэгүй эрх дууссан. Өглөө 8 цагаас хойш дахин асуугаарай.'); // the allowance resets at 00:00 UTC
       console.error('coach', model, e.name);
@@ -152,7 +196,7 @@ async function coach(request, db, ai) {
   throw new HttpError(502, 'AI хариулсангүй. Дахин оролдоно уу.');
 }
 
-const ROUTES = { 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
+const ROUTES = { 'POST /v1/challenge': challenge, 'POST /v1/signup': signup, 'POST /v1/signin': signin, 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
 
 export default {
   async fetch(request, env) {
@@ -165,7 +209,9 @@ export default {
     }
     try {
       if (!Object.hasOwn(ROUTES, route)) throw new HttpError(404, 'Ийм хаяг алга.');
-      return Response.json(await ROUTES[route](request, env.DB, env.AI), { headers });
+      const out = await ROUTES[route](request, env.DB, env);
+      if (out instanceof Response) { for (const [k, v] of Object.entries(headers)) out.headers.set(k, v); return out; }
+      return Response.json(out, { headers });
     } catch (e) {
       if (/daily|quota|exceeded.*limit|limit.*exceeded/i.test(e.message) && !(e instanceof HttpError)) e = new HttpError(503, 'Серверийн өнөөдрийн үнэгүй эрх дууссан. Өглөө 8 цагаас хойш өөрөө ажиллана. Дата чинь утсанд хэвээрээ байгаа.'); // D1 free plan, resets at 00:00 UTC
       if (!(e instanceof HttpError)) console.error(ROUTES[route]?.name, e.name); // no message: it can quote the user's data

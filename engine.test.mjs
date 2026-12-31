@@ -244,12 +244,19 @@ test('the next target beats the best of the last three sessions, not a tired las
   const t = E.nextTarget([st('2027-01-04', 15, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([t.kg, t.reps, t.date], [15, 10, '2027-01-04']);
   const old = E.nextTarget([st('2026-11-01', 20, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([old.kg, old.reps], [15, 7]); // best was long ago: start from now
 });
-test('cardio: ACSM net cost, kept out of the weight-based estimate, counted when it is new', () => {
+test('cardio: ACSM net cost, and dropping it lowers what is burnt today', () => {
   assert.ok(Math.abs(E.cardioKcal({ type: 'treadmill', min: 30, speed: 5, incline: 0 }, 70) - 87.5) < 0.1); // 0.1 x 83.3 m/min x 70 kg x 5 x 30 / 1000
   assert.ok(E.cardioKcal({ type: 'treadmill', min: 30, speed: 5, incline: 10 }, 70) > 240); assert.ok(E.cardioKcal({ type: 'treadmill', min: 30, speed: 10, incline: 0 }, 70) > 340);
   const st = E.cardioKcal({ type: 'stairs', min: 20, speed: 60 }, 70); assert.ok(st > 200 && st < 260, String(st));
   const p = person(), even = E.analyse(p, '2026-12-31'), on = n => Array.from({ length: n }, (_, i) => ({ id: 'c' + i, date: E.addDays('2026-12-31', -i), type: 'stairs', min: 20, speed: 60 }));
-  assert.ok(Math.abs(E.analyse({ ...p, cardio: on(28) }, '2026-12-31').tdee - even.tdee) < 60); const fresh = E.analyse({ ...p, cardio: on(14) }, '2026-12-31').tdee - even.tdee; assert.ok(fresh > 60 && fresh < 160, String(fresh));
+  assert.ok(Math.abs(E.analyse({ ...p, cardio: on(90) }, '2026-12-31').tdee - even.tdee) < 60); // same food, same weight: the total stays, cardio is inside it
+  const dropped = E.analyse({ ...p, cardio: on(90).slice(14) }, '2026-12-31').tdee - even.tdee; assert.ok(dropped < -60 && dropped > -240, String(dropped));
+});
+test('expenditure: finds the truth from food and weight, follows a real change, says less when it knows less', () => {
+  const run = (n, truth, gap = 0) => { let kg = 70, seed = 3; const r = () => (seed = seed * 16807 % 2147483647) / 2147483647 - 0.5, list = []; for (let i = 0; i < n; i++) { const kcal = 2800 + 500 * r(); list.push({ kg: i % 7 < gap ? undefined : +(kg + 1.4 * r()).toFixed(1), kcal, burn: 0 }); kg += (kcal - truth(i)) / 7000; } return E.energy(list, 2300, 300, 7000); };
+  const long = run(60, () => 2600), short = run(15, () => 2600), sparse = run(60, () => 2600, 4), moved = run(70, i => i < 40 ? 2500 : 2950);
+  assert.ok(Math.abs(long.tdee - 2600) < 110, String(long.tdee)); assert.ok(short.se > long.se * 1.3 && sparse.se > long.se); assert.ok(moved.tdee > 2700, String(moved.tdee));
+  assert.ok(Number.isFinite(E.energy([{ kg: 70, burn: 0 }, { kcal: 2500, burn: 0 }], 2300, 300, 7000).tdee));
 });
 test('a day whose dinner is not in yet does not count as eating little', () => {
   const p = person(), d = '2026-12-30', before = E.analyse(p, '2026-12-31').kcal; p.days[d].kcal = 1500; const fooled = E.analyse(p, '2026-12-31').kcal;
@@ -272,5 +279,13 @@ test('state: a food import from the afternoon of the same day is marked, an even
 
 test('water from a jump in intake is not taken for tissue', () => {
   const mk = wet => { const days = {}; let kg = 70; for (let n = 28; n >= 0; n--) { const eat = 2600 + (n > 16 ? 0 : 500) + (n % 3 - 1) * 80; days[E.addDays('2027-01-28', -n)] = { kg: +(kg + (n > 16 ? 0 : Math.min(wet, wet / 7 * (17 - n)))).toFixed(2), kcal: eat }; kg += (eat - 2600) / 5500; } return E.analyse({ profile, days, sets: [], exercises: E.EXERCISES }, '2027-01-28'); };
-  const dry = mk(0), wet = mk(0.8); assert.ok(wet.water > 0.4 && wet.tdee > 2600 - 220, String(wet.tdee)); assert.ok(Math.abs(dry.tdee - 2600) < 200, String(dry.tdee)); assert.equal(E.analyse(person(), '2026-12-31').water, 0);
+  const dry = mk(0), wet = mk(0.8); assert.ok(wet.water > 0.4 && wet.tdee > 2600 - 220, String(wet.tdee)); assert.ok(Math.abs(dry.tdee - 2600) < 200, String(dry.tdee)); assert.ok(Math.abs(E.analyse(person(), '2026-12-31').water) < 0.4);
+});
+
+test('starting plans: every main muscle gets its sets twice a week', () => {
+  for (const [n, p] of Object.entries(E.PLANS)) { assert.equal(Object.keys(p.days).length, +n); const r = E.reviewPlan(p, E.EXERCISES), low = r.items.filter(i => i.level === 'bad'); if (n > 3) assert.ok(r.keep, `${n}: ${low.map(i => i.detail)}`); for (const l of Object.values(p.sessions)) for (const i of l) assert.ok(E.EXERCISES[i.ex], i.ex); }
+});
+test('food for the rest of the day adds up to what is left', () => {
+  for (const left of [{ protein: 64, carbs: 283, oil: 9 }, { protein: 120, carbs: 350, oil: 45 }, { protein: 60, carbs: 60, oil: 25 }]) { const m = E.meals(left); assert.ok(Math.abs(m.protein - left.protein) < 5 && Math.abs(m.carbs - left.carbs) < 6 && m.oil < left.oil + 8, JSON.stringify([left, m])); }
+  const none = E.meals({ protein: -5, carbs: -20, oil: -3 }); assert.equal(none.kcal, 0);
 });

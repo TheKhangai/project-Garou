@@ -17,6 +17,7 @@ iPhone     ┘                                         ↑↓ POST /v1/sync
 | `store.js` | state, persistence, sync, backup | engine, records |
 | `coach.js` | builds the AI prompt, sends it through the store | engine, store |
 | `rise.js` | draws the rank ceremony on a canvas | nothing |
+| `passkey.js`, `server/passkey.js` | Face ID sign-up and sign-in, browser half and server half | nothing |
 | `ui.js`, `style.css`, `index.html` | screens only. Never touches localStorage or fetch | engine, store, coach |
 | `server/` | Cloudflare Worker + D1 | engine, records |
 | `widget/garou.js` | Scriptable script | nothing |
@@ -70,4 +71,4 @@ ask(state, messages: [{ role: 'user' | 'model', text }]) -> Promise<string>   //
 ```
 
 ## Going public later
-The user id is on every row and every token has a scope, so more users need no data change. Still to add then: sign-up (passkey or Sign in with Apple), a privacy policy, rate limits per user, and a native iOS shell (HealthKit, WidgetKit) in place of the Shortcut and Scriptable.
+The user id is on every row and every token has a scope, so more users need no data change. Sign-up is a passkey (no email, no password). Still to add then: a full privacy policy, own wolf art, and a native iOS shell (HealthKit, WidgetKit) in place of the Shortcut and Scriptable.

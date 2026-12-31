@@ -2,7 +2,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import worker from './worker.js';
 import { createStore } from '../store.js';
@@ -20,7 +20,8 @@ const push = (changes, since = 0, more) => call('POST', '/v1/sync', { body: { si
 before(async () => {
   execFileSync('npx', ['--yes', 'wrangler', 'd1', 'execute', 'garou', '--local', '--persist-to', dir, '--yes', '--file', 'schema.sql'], { cwd, env, stdio: 'ignore' });
   token = createUser().token;
-  dev = spawn('npx', ['--yes', 'wrangler', 'dev', '--local', '--port', PORT, '--persist-to', dir], { cwd, env, detached: true, stdio: 'ignore' });
+  writeFileSync(`${dir}/wrangler.jsonc`, readFileSync(`${cwd}/wrangler.jsonc`, 'utf8').replace('"worker.js"', `"${cwd}/worker.js"`).replace('"limit": 20', '"limit": 1000')); // the tests sign in more often than a person
+  dev = spawn('npx', ['--yes', 'wrangler', 'dev', '--config', `${dir}/wrangler.jsonc`, '--local', '--port', PORT, '--persist-to', dir], { cwd, env, detached: true, stdio: 'ignore' });
   for (let i = 0; ; i++) { try { await fetch(URL); break; } catch (e) { if (i > 120) throw e; await new Promise(r => setTimeout(r, 500)); } }
 }, { timeout: 120000 });
 after(() => { try { process.kill(-dev.pid); } catch { /* already gone */ } rmSync(dir, { recursive: true, force: true }); });
@@ -132,9 +133,53 @@ test('Shortcut file is a download, not a page', async t => {
 });
 
 test('sync looks records up by key instead of reading all of them for every change', async () => {
-  const { DatabaseSync } = await import('node:sqlite'), { readFileSync } = await import('node:fs');
+  const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:'); db.exec(readFileSync(`${cwd}/schema.sql`, 'utf8'));
   const sql = readFileSync(`${cwd}/worker.js`, 'utf8').match(/`(SELECT c\.key[^`]+)`/)[1];
   const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('u', '[]').map(x => x.detail).join('\n');
   if (!/user_id=\? AND kind=\? AND id=\?/.test(plan)) throw new Error(plan);
+});
+
+// a pretend iPhone: makes and uses a passkey the way Safari does
+const authenticator = async (origin = 'http://localhost:8080') => {
+  const { generateKeyPairSync, createSign, createHash, randomBytes } = await import('node:crypto'), k = generateKeyPairSync('ec', { namedCurve: 'P-256' }), raw = randomBytes(20), id = raw.toString('base64url');
+  const sha = x => createHash('sha256').update(x).digest(), head = flags => Buffer.concat([sha('localhost'), Buffer.from([flags, 0, 0, 0, 0])]), client = (type, challenge) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+  const ask = async () => (await call('POST', '/v1/challenge')).json.challenge;
+  return { ask, create: async c => ({ id, client: client('webauthn.create', c).toString('base64url'), auth: Buffer.concat([head(0x45), Buffer.alloc(16), Buffer.from([0, 20]), raw, Buffer.alloc(77)]).toString('base64url'), key: k.publicKey.export({ type: 'spki', format: 'der' }).toString('base64url') }),
+    get: async (c, flags = 5) => { const cd = client('webauthn.get', c), auth = head(flags); return { id, client: cd.toString('base64url'), auth: auth.toString('base64url'), sig: createSign('sha256').update(Buffer.concat([auth, sha(cd)])).sign(k.privateKey).toString('base64url') }; } };
+};
+
+test('Face ID: sign up, sign in on another phone, and every forged or repeated answer is refused', async () => {
+  const me = await authenticator(), fresh = await me.create(await me.ask()), up = await fetch(`${URL}/v1/signup`, { method: 'POST', body: JSON.stringify(fresh) }).then(r => r.json());
+  assert.match(up.token, /^[\w-]{43}$/);
+  const send = (path, body) => fetch(URL + path, { method: 'POST', body: JSON.stringify(body) }).then(async r => ({ status: r.status, json: await r.json() }));
+  assert.equal((await send('/v1/signup', fresh)).status, 401); // the same answer twice
+  const a = phone(), b = phone(); await a.connect(URL, up.token); a.put([set('mine', 70)]); await a.sync();
+  for (let i = 0; i < 6; i++) { const answer = await me.get(await me.ask()), got = await send('/v1/signin', answer); assert.equal(got.status, 200, got.json.error); if (!i) { await b.connect(URL, got.json.token); assert.equal(b.getState().sets.length, 1); assert.equal((await send('/v1/signin', answer)).status, 401); } }
+  assert.equal((await call('GET', '/v1/export', { auth: up.token })).status, 401); // sixth phone pushed the oldest out
+  const spoil = async change => { const x = await me.get(await me.ask()); return (await send('/v1/signin', change(x))).status; }, other = await authenticator(), evil = await authenticator('https://evil.example');
+  assert.equal(await spoil(x => ({ ...x, client: Buffer.from(Buffer.from(x.client, 'base64url').toString().replace('webauthn.get', 'webauthn.create')).toString('base64url') })), 401);
+  assert.equal(await spoil(x => ({ ...x, sig: x.sig.slice(0, -6) + 'AAAAAA' })), 401); assert.equal(await spoil(() => ({})), 401);
+  assert.equal((await send('/v1/signin', { ...await other.get(await other.ask()), id: fresh.id })).status, 401); // someone else's key
+  assert.equal((await send('/v1/signin', await me.get(await me.ask(), 1))).status, 401); // nobody confirmed by face
+  assert.equal((await send('/v1/signin', await me.get('made-up'))).status, 401); assert.equal((await send('/v1/signup', await evil.create(await evil.ask()))).status, 401);
+});
+
+test('Face ID can be added to an account that has only a token, and goes away with it', async () => {
+  const u = createUser(), me = await authenticator(), add = await call('POST', '/v1/signup', { auth: u.token, body: await me.create(await me.ask()) }); assert.deepEqual(add.json, { added: true });
+  const { json } = await fetch(`${URL}/v1/signin`, { method: 'POST', body: JSON.stringify(await me.get(await me.ask())) }).then(async r => ({ json: await r.json() }));
+  assert.equal((await call('GET', '/v1/export', { auth: json.token })).status, 200); assert.equal((await call('DELETE', '/v1/me', { auth: json.token })).status, 200);
+  assert.equal((await fetch(`${URL}/v1/signin`, { method: 'POST', body: JSON.stringify(await me.get(await me.ask())) })).status, 401);
+});
+
+test('strangers are slowed down before anything touches the database', async () => {
+  const env = { LIMIT: { limit: async () => ({ success: false }) } };
+  for (const path of ['challenge', 'signup', 'signin']) assert.equal((await worker.fetch(new Request(`https://x.test/v1/${path}`, { method: 'POST', body: '{}' }), env)).status, 429);
+});
+test('coach: a person gets a fixed number of questions a day', async () => {
+  let asks = null, ran = 0; const day = new Date().toISOString().slice(0, 10);
+  const DB = { prepare: sql => ({ bind: (...v) => ({ first: async () => ({ id: 'u', scope: 'app', asks }), run: async () => { if (sql.startsWith('UPDATE')) asks = v[0]; } }) }) }, AI = { run: async () => { ran++; return new Response('data: {}\n\n').body; } };
+  const go = () => worker.fetch(new Request('https://x.test/v1/coach', { method: 'POST', headers: { authorization: `Bearer ${'x'.repeat(43)}` }, body: JSON.stringify({ system: 'x', messages: [{ role: 'user', content: 'x' }] }) }), { DB, AI });
+  for (let i = 0; i < 15; i++) assert.equal((await go()).status, 200); assert.equal((await go()).status, 429); assert.equal(ran, 15); assert.equal(asks, `${day} 15`);
+  asks = '2020-01-01 15'; assert.equal((await go()).status, 200);
 });
