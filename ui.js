@@ -282,7 +282,7 @@ const views = {
   coach() {
     const ready = C.hasKey(), ask = ['Одоо намайг юу хамгийн их саатуулж байна?', 'Bench press-ээ яаж өсгөх вэ?', 'Өнөөдөр юу идвэл зорилтдоо хүрэх вэ?', 'Хөтөлбөрөөс минь юуг нь өөрчлөх вэ?'];
     return `<header class="bar-top"><h1>Зөвлөгч</h1>${gear()}</header>
-    ${ready ? '' : `<section class="first"><p>AI зөвлөгчид Google-ийн үнэгүй түлхүүр хэрэгтэй. Түлхүүргүй ч бусад бүх тооцоо ажиллана.</p>${btn('open', 'Түлхүүр оруулах', { v: 'settings' })}</section>`}
+    ${ready ? '' : `<section class="first"><p>Жин, хоол, нойр, сүүлийн 14 хоногийн сетийг чинь уншаад «Bench яагаад өсөхгүй байна?» гэх мэт асуултад хариулна.</p><p class="dim">Google-ийн үнэгүй түлхүүр нэг удаа оруулна. Асуух үед эдгээр тоо Google руу явна. Түлхүүргүй ч бусад бүх тооцоо ажиллана.</p>${btn('open', 'Түлхүүр оруулах', { v: 'settings' })}</section>`}
     <div class="chat" aria-live="polite">${chat.map(m => `<p class="${m.role}">${esc(m.text)}</p>`).join('')}${busy ? '<p class="model wait">Датаг чинь уншиж байна…</p>' : ''}</div>
     ${ready && !chat.length ? `<section class="first list">${ask.map(q => row('ask', q, q, '')).join('')}</section>` : ''}
     ${ready ? `<div class="dock">${form('ask', `<div class="glass composer"><textarea name="q" rows="1" placeholder="Асуултаа бич" aria-label="Асуулт">${esc(val('ask', 'q', ''))}</textarea><button class="round send" aria-label="Асуух" ${busy ? 'disabled' : ''}>${icon(I.send)}</button></div>`)}</div>` : ''}
