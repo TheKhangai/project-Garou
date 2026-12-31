@@ -189,30 +189,32 @@ function session() {
 }
 
 // What the next set should be: the target first, then as many reps fewer as this lifter lost between sets last time (1 if unknown).
+const plannedRir = (i, n) => E.effort(s.exercises[i.ex], n, i.sets);
 function guess(i, mine, n = mine.length) {
   if (!n) return i.target || {};
-  const l = i.target?.last || [], drop = l.length > 1 && l[0].kg === l[1].kg ? Math.min(4, Math.max(0, l[0].reps - l[1].reps)) : 1, from = mine[n - 1] || guess(i, mine, n - 1);
-  return from.reps ? { kg: from.kg, reps: Math.max(1, from.reps - drop) } : {};
+  const l = i.target?.last || [], drop = l.length > 1 && l[0].kg === l[1].kg ? Math.min(4, Math.max(0, l[0].reps + l[0].rir - l[1].reps - l[1].rir)) : 1, from = mine[n - 1] || guess(i, mine, n - 1);
+  return from.reps ? { kg: from.kg, rir: plannedRir(i, n).rir, reps: Math.max(1, from.reps + (from.rir || 0) - drop - plannedRir(i, n).rir) } : {};
 }
 function slots(i, mine, now) {
   return `<ol class="slots">${Array.from({ length: Math.max(i.sets, mine.length + (mine.length >= i.sets ? 0 : 1)) }, (_, n) => { const x = mine[n], g = x || guess(i, mine, n);
-    return x ? `<li class="did">${btn('open', `<span>${n + 1}-р сет</span><b>${setText(x)}</b>${icon('<path d="m7 12.500 3.500 3.500L17 8.500"/>')}`, { cls: 'slot', v: `set|${x.id}`, label: `${n + 1}-р сет, ${setText(x)}, засах` })}</li>` : `<li ${n === mine.length ? 'aria-current="step"' : ''}><div class="slot"><span>${n + 1}-р сет</span><b>${n === mine.length ? now : g.reps ? setText(g) : '–'}</b></div></li>`; }).join('')}</ol>`;
+    return x ? `<li class="did">${btn('open', `<span>${n + 1}-р сет</span><b>${setText(x)}</b>${icon('<path d="m7 12.500 3.500 3.500L17 8.500"/>')}`, { cls: 'slot', v: `set|${x.id}`, label: `${n + 1}-р сет, ${setText(x)}, засах` })}</li>` : `<li ${n === mine.length ? 'aria-current="step"' : ''}><div class="slot"><span>${n + 1}-р сет</span><b>${n === mine.length ? now : g.reps ? setText(g) : '–'}</b><em>${plannedRir(i, n).text}</em></div></li>`; }).join('')}</ol>`;
 }
 const plateText = (id, kg) => { const p = E.plates(E.number(kg), id); return p ? `Нэг талд: <b>${p.map(n2).join(' + ')}</b><br>` : ''; };
 function logger(i, first, next) {
   const ex = s.exercises[i.ex], mine = s.sets.filter(x => x.date === today && x.ex === i.ex), t = i.target, key = `log:${i.ex}`;
-  const base = guess(i, mine), warm = first && !mine.length && base.kg >= 20 ? Math.round(base.kg / 2 / 2.5) * 2.5 : 0, k = val(key, 'kg', base.kg !== undefined ? n2(base.kg) : ex.bw ? '0' : ''), r = val(key, 'reps', base.reps), rir = val(key, 'rir', 0);
-  const last = t?.last?.length ? `${t.eased ? 'Давталт цөөдсөн тул жинг хөнгөлөв. ' : ''}${when(t.date)}: ${t.last.map(setText).join(', ')}` : t ? t.eased ? `Дээд сет чинь ${n2(s.profile.baseline[i.ex].kg)} × ${s.profile.baseline[i.ex].reps}. Булчинд ${ex.range[0]}–${ex.range[1]} давталт илүү тохирох тул хөнгөлөв` : 'Анх хэлсэн дээд сетээс чинь авсан зорилт' : `${ex.range[0]}–${ex.range[1]} давталт failure хүртэл хийх жин сонго`;
+  const base = guess(i, mine), warm = first && !mine.length && base.kg >= 20 ? Math.round(base.kg / 2 / 2.5) * 2.5 : 0, k = val(key, 'kg', base.kg !== undefined ? n2(base.kg) : ex.bw ? '0' : ''), r = val(key, 'reps', base.reps), aimAt = plannedRir(i, mine.length), rir = val(key, 'rir', aimAt.rir);
+  const last = t?.last?.length ? `${t.eased ? 'Давталт цөөдсөн тул жинг хөнгөлөв. ' : ''}${when(t.date)}: ${t.last.map(setText).join(', ')}` : t ? t.eased ? `Дээд сет чинь ${n2(s.profile.baseline[i.ex].kg)} × ${s.profile.baseline[i.ex].reps}. Булчинд ${ex.range[0]}–${ex.range[1]} давталт илүү тохирох тул хөнгөлөв` : 'Анх хэлсэн дээд сетээс чинь авсан зорилт' : `${ex.range[0]}–${ex.range[1]} давталт хийж чадах жин сонго`;
   return `${form(key, `<div class="lift"><div><p class="muscle">${ex.direct.map(m => MUSCLES[m]).join(', ')}</p><h2>${esc(ex.name)}</h2></div>${btn('open', 'Явц', { cls: 'link', v: `ex|${i.ex}` })}</div>
     ${slots(i, mine, k !== '' && r ? `${esc(k)} × ${esc(r)}` : '…')}
     <div class="big"><label><input name="kg" value="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Жин, ${unit(ex)}"></label><span aria-hidden="true">×</span><label><input name="reps" value="${esc(r)}" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Давталт"></label>
       <div class="under"><small>${unit(ex)}</small>${steps('kg', `ex:${i.ex}`, 'Жин')}</div><div class="under"><small>давталт</small>${steps('reps', 1, 'Давталт')}</div></div>
     <p class="last">${plateText(i.ex, k)}${warm ? `Эхлээд халаалт: <b>${n2(warm)} × 8</b>, бүртгэх шаардлагагүй.<br>` : ''}${last}</p>
-    <details class="rir"><summary>${+rir ? `${rir} давталт үлдээсэн (RIR ${rir})` : 'Failure хүртэл (RIR 0)'}</summary>${choice(key, 'rir', 'Өшөө хэдэн давталт хийж чадах байсан бэ?', 0, [0, 1, 2, 3, 4].map(x => [x, x]))}</details>`, 'log').replace('<form ', `<form class="${hue(ex)}" `)}
+    <div class="rir">${choice(key, 'rir', `Зорилт ${aimAt.text}. Өшөө хэдэн давталт хийж чадах байсан бэ?`, aimAt.rir, [0, 1, 2, 3, 4].map(x => [x, x]))}</div>`, 'log').replace('<form ', `<form class="${hue(ex)}" `)}
   <div class="dock">${restPill()}<button class="main" form="log">${mine.length + 1}-р сет болсон<b>${k !== '' && r ? `${esc(k)} × ${esc(r)}` : ''}</b></button></div>
   ${next ? `<section class="after"><p class="dim">Дараа нь</p>${exRow(next)}</section>` : ''}`;
 }
-const exRow = i => `<button type="button" class="row ${i.done >= i.sets ? 'off' : ''}" data-a="pick" data-v="${esc(i.ex)}" data-key="i-${esc(i.ex)}"><i class="tag ${hue(s.exercises[i.ex])}"></i><span><b>${esc(i.name)}</b><small>${i.done ? s.sets.filter(x => x.date === today && x.ex === i.ex).map(setText).join(', ') : aim(i.target, s.exercises[i.ex]) + was(i.target)}</small></span><em>${i.done >= i.sets ? icon('<path d="m7 12.500 3.500 3.500L17 8.500"/>') : `${i.done}/${i.sets}`}</em>${icon(I.go)}</button>`;
+const effortText = i => { const l = Array.from({ length: i.sets }, (_, n) => plannedRir(i, n).text); return `${l.length > 1 ? `${l[0]}, сүүлийн сет ${l.at(-1)}` : l[0]}`; };
+const exRow = i => `<button type="button" class="row ${i.done >= i.sets ? 'off' : ''}" data-a="pick" data-v="${esc(i.ex)}" data-key="i-${esc(i.ex)}"><i class="tag ${hue(s.exercises[i.ex])}"></i><span><b>${esc(i.name)}</b><small>${i.done ? s.sets.filter(x => x.date === today && x.ex === i.ex).map(setText).join(', ') : aim(i.target, s.exercises[i.ex]) + was(i.target)}</small><small class="effort">${effortText(i)}</small></span><em>${i.done >= i.sets ? icon('<path d="m7 12.500 3.500 3.500L17 8.500"/>') : `${i.done}/${i.sets}`}</em>${icon(I.go)}</button>`;
 const was = t => t?.last?.length ? `, өмнө ${t.last[0].kg === t.kg ? '' : n2(t.last[0].kg) + ' '}× ${t.last[0].reps}` : '';
 const REST = 120;
 function restPill(over) {
@@ -499,6 +501,7 @@ const sheets = {
     const h = a.empty ? [] : E.strengthHistory(s.sets, id, s.exercises, a.ctx), dates = Object.keys(days).sort().reverse(), u = unit(ex);
     return `${title(esc(ex.name))}${l ? `<div class="trio"><p><b class="num">${kg1(l.now)}</b><small>1RM тооцоо</small></p><p><b class="num">${n2(l.done)}</b><small>өргөсөн дээд жин</small></p><p><b class="num">${n2(l.goal)}</b><small>зорилт</small></p></div>${bar(l.progress, `Зорилтын ${fmt(l.progress * 100)}%`, l.done < l.goal && l.done / l.goal)}
     <p>${l.status === 'done' ? 'Зорилтдоо хүрсэн. Шинийг тавь.' : l.status === 'ready' ? `1RM чинь хүрчихсэн. ${n2(l.goal)} кг-ыг нэг удаа өргөж батал.` : etaText(l.eta)}</p>
+    <p><b>Сет бүрд:</b> ${effortText({ ex: id, sets: 2 })}. ${ex.free ? 'Чөлөөт жинтэй хүнд дасгал тул failure хүртэл явахгүй.' : 'Failure хүрэхэд аюул багатай дасгал.'}</p>
     ${ex.club ? roadList(id, l) : ''}${form(`goal:${id}`, `<div class="weigh">${field(`goal:${id}`, 'kg', 'Зорилт, кг', n2(l.goal))}${steps('kg', 2.5, 'Зорилт')}<button class="btn">Хадгалах</button></div>`)}${l.custom ? btn('goaloff', 'Зорилтыг апп өөрөө сонгоно', { cls: 'link', v: id }) : '<p class="dim">Апп сонгосон зорилт. Хэдийд ч өөрчилж болно.</p>'}${ex.load === 'total' ? '' : `<p class="dim">Энд бүх жин ${ex.load === 'side' ? 'нэг талынх' : 'нэг гарынх'}.</p>`}
     ${h.length > 1 ? chart(`ex-${id}`, [{ name: 'Тооцоолсон 1RM', pts: h }], { ref: ['Зорилт', l.goal], digits: 1, u: ' кг', c: hue(ex) }) : ''}` : ''}
     ${dates.length ? `<h3 class="head">Түүх</h3>${dates.slice(0, 20).map(d => `<div class="done-ex"><p>${when(d)}</p>${chips(days[d])}</div>`).join('')}` : `<details class="more" ${l ? '' : 'open'}><summary>Одоогийн дээд сетээ ${l ? 'засах' : 'оруулах'}</summary>${form(`base:${id}`, `<div class="two">${field(`base:${id}`, 'kg', `Жин, ${u}`, s.profile.baseline?.[id]?.kg)}${field(`base:${id}`, 'reps', 'Давталт', s.profile.baseline?.[id]?.reps, 'inputmode="numeric"')}</div><p class="dim">Failure хүртэл хийсэн хамгийн сайн сетээ бич. Анхны зорилт үүнээс гарна.</p>${save()}`)}</details>`}`;

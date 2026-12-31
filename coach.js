@@ -1,6 +1,6 @@
 // The AI coach: builds the prompt. Gemini answers if the user linked a key, otherwise (or when its quota is gone) the server's free model. The model explains the app's numbers, it never makes them.
 import { coach } from './store.js';
-import { meals, reviewPlan, analyse, verdict, weekReview, todayPlan, isoDate, addDays, SOURCES, SESSIONS } from './engine.js';
+import { effort, meals, reviewPlan, analyse, verdict, weekReview, todayPlan, isoDate, addDays, SOURCES, SESSIONS } from './engine.js';
 
 const KEY = 'garou-ai', GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/models';
 const MODELS = ['gemini-helium', 'gemini-4-hydrogen']; // free of charge on the pricing page, best first; checked 2026-12-31
@@ -26,7 +26,7 @@ export function facts(state, today) {
   return {
     today, ...(!a.empty && { foodForTheRestOfTodayG: round(meals({ protein: a.macro.protein - (eaten.protein || 0), carbs: a.macro.carbs - (eaten.carbs || 0), oil: a.macro.oil - (eaten.oil || 0) })), stillToEatToday: { kcal: left(a.targetKcal, eaten.kcal), proteinG: left(a.macro.protein, eaten.protein), carbsG: left(a.macro.carbs, eaten.carbs), fatG: left(a.macro.oil, eaten.oil) } }), profile: { sex: profile.sex, age: profile.age, heightCm: profile.height, goalKg: profile.goalKg, mode: profile.mode },
     week: Object.fromEntries(Object.entries(profile.plan.days).map(([d, s]) => [['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d], SESSIONS[s]])),
-    todaysPlan: { session: SESSIONS[plan.session] || 'rest', next: plan.next, exercises: plan.items.map(i => `${i.name}: ${i.done}/${i.sets} sets${i.target ? `, target ${i.target.kg}kg x${i.target.reps}` : ''}`) },
+    todaysPlan: { session: SESSIONS[plan.session] || 'rest', next: plan.next, exercises: plan.items.map(i => `${i.name}: ${i.done}/${i.sets} sets${i.target ? `, target ${i.target.kg}kg x${i.target.reps} leaving ${i.target.rir}, last set ${effort(ex[i.ex], i.sets - 1, i.sets).text}` : ''}`) },
     computed: a.empty ? 'no body weight logged yet' : {
       weightKg: r(a.kg), pacePctPerWeek: r(a.pace, 2), paceStandardError: r(a.paceSe, 2), expenditureKcal: r(a.tdee, 0), expenditureStandardError: r(a.tdeeSe, 0), expenditureFromOwnData: a.measured,
       averageIntakeKcal: r(a.kcal, 0), targetKcal: r(a.targetKcal, 0), averageProteinG: r(a.protein, 0), averageCarbsG: r(a.carbs, 0), averageFatG: r(a.oil, 0), dailyFoodTargetG: { protein: r(a.macro.protein, 0), carbs: r(a.macro.carbs, 0), fat: r(a.macro.oil, 0) }, proteinTargetG: a.proteinTarget.map(x => r(x, 0)), averageSleepH: r(a.sleep), averageSteps: r(a.steps, 0), averageRir: r(a.rir),
@@ -48,7 +48,7 @@ const FOODS = 'чанасан цагаан будаа 2.7/28/0.3; чанасан
 export const system = (state, today) => `You are a strength and nutrition coach for one adult lifter. Answer in natural Mongolian (Cyrillic), plain text without markdown, at most 120 words unless asked for more.
 Rules:
 - The numbers in DATA were computed by the app. Use them; do not recompute or invent numbers. If something is null or missing, say what to log.
-- The lifter trains Push/Pull/Legs/Upper/Lower with low volume to failure (2 sets per exercise, 0-2 RIR) and likes it. Work inside that style; suggest more sets only when DATA shows a muscle under 4 weekly sets, or a stall with food, sleep and effort already fine.
+- The lifter trains Push/Pull/Legs/Upper/Lower with low volume and high effort (2 sets per exercise; free barbell and dumbbell compounds stop at 1 RIR, machines and small muscles take the last set to failure) and likes it. Work inside that style; suggest more sets only when DATA shows a muscle under 4 weekly sets, or a stall with food, sleep and effort already fine.
 - planReview is the app's check of the written plan (order, weekly sets, missing lifts). Use it for questions on the split or the program; do not contradict it, explain why it matters for this lifter's goals.
 - The lifter's own food split: protein and fat by body weight, all remaining calories from carbs (dailyFoodTargetG). They put carbs first. Keep to it; when calories change, change carbs. In last7DaysLogged "oil" is dietary fat in grams and "fat" is body fat in percent.
 - Calories burnt in cardio are already inside expenditureKcal and targetKcal; never tell the lifter to eat them on top. Cardio speed is km/h on the treadmill and steps per minute on the stairs. On tired days the lifter wants to push, not to have the plan eased.

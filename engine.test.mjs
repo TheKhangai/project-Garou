@@ -65,8 +65,8 @@ test('double progression', () => {
   let t = E.nextTarget(s(7), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [80, 8]);
   t = E.nextTarget(s(9), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [82.5, 7]);
   assert.equal(E.nextTarget([], 'bench', ex, '2026-12-31'), null);
-  for (const x of [E.nextTarget(s(2, 90), 'bench', ex, '2026-12-31'), E.nextTarget([], 'bench', ex, '2026-12-31', { kg: 90, reps: 2 })]) { // a heavy double becomes a set inside the range, no harder than it was
-    assert.equal(x.reps, 5); assert.ok(x.eased && x.kg < 90 && x.kg % 2.5 === 0); const c = { rir: 0 }; assert.ok(E.e1rm({ kg: x.kg, reps: 5, ...c }, ex, {}) <= E.e1rm({ kg: 90, reps: 2, ...c }, ex, {})); }
+  for (const x of [E.nextTarget([{ ...s(2, 90)[0], rir: 0 }], 'bench', ex, '2026-12-31'), E.nextTarget([], 'bench', ex, '2026-12-31', { kg: 90, reps: 2 })]) { // a heavy double becomes a set inside the range, no harder than it was
+    assert.equal(x.reps, 5); assert.ok(x.eased && x.kg < 90 && x.kg % 2.5 === 0); assert.equal(x.rir, 1); assert.ok(E.e1rm(x, ex, {}) <= E.e1rm({ kg: 90, reps: 2, rir: 0 }, ex, {}) + 1e-9); }
 });
 
 test('Health text from the Shortcut', () => {
@@ -241,8 +241,8 @@ test('a stalled lift gets one more set, then a fair trial before the next change
 
 test('the next target beats the best of the last three sessions, not a tired last one', () => {
   const st = (date, kg, reps) => ({ id: date + reps, ex: 'curl', date, kg, reps, rir: 0 }), X = E.EXERCISES.curl;
-  const t = E.nextTarget([st('2027-01-04', 15, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([t.kg, t.reps, t.date], [15, 10, '2027-01-04']);
-  const old = E.nextTarget([st('2026-11-01', 20, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([old.kg, old.reps], [15, 7]); // best was long ago: start from now
+  const t = E.nextTarget([st('2027-01-04', 15, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([t.kg, t.reps + t.rir, t.date], [15, 10, '2027-01-04']);
+  const old = E.nextTarget([st('2026-11-01', 20, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([old.kg, old.reps + old.rir], [15, 7]); // best was long ago: start from now
 });
 test('cardio: ACSM net cost, and dropping it lowers what is burnt today', () => {
   assert.ok(Math.abs(E.cardioKcal({ type: 'treadmill', min: 30, speed: 5, incline: 0 }, 70) - 87.5) < 0.1); // 0.1 x 83.3 m/min x 70 kg x 5 x 30 / 1000
@@ -301,4 +301,12 @@ test('advice says how firm it is, and gets firmer as data comes in', () => {
   const early = at(5), later = at(16), firm = at(80);
   assert.equal(early.protein.level, 0); assert.match(early.protein.next, /7 өдөр/); assert.equal(firm.protein.level, 2); assert.equal(firm.protein.next, '');
   assert.equal(later.energy.level, 0); assert.equal(firm.energy.level, 2); assert.equal(early.data, undefined);
+});
+
+test('RIR plan: heavy free lifts keep one, small ones end at failure, and the target reps leave room for it', () => {
+  const X = E.EXERCISES, at = (ex, of) => Array.from({ length: of }, (_, n) => E.effort(X[ex], n, of).rir);
+  assert.deepEqual([at('bench', 2), at('deadlift', 2), at('fly', 2), at('curl', 3), at('calf', 1)], [[1, 1], [1, 1], [1, 0], [1, 1, 0], [0]]);
+  assert.equal(E.effort({ load: 'total', direct: ['chest'], indirect: ['triceps'] }, 1).rir, 1); assert.equal(E.effort({ load: 'hand', direct: ['chest'], indirect: ['triceps'] }, 1).rir, 0);
+  const t = (rir, reps) => E.nextTarget([{ ex: 'bench', date: '2026-12-28', kg: 80, reps, rir }], 'bench', X.bench, '2026-12-31');
+  assert.deepEqual([t(0, 6).reps, t(0, 6).rir], [6, 1]); assert.equal(t(1, 5).reps, t(0, 6).reps); // the same strength gives the same target
 });

@@ -97,7 +97,7 @@ test('widget: needs a profile, then today at the user\'s own clock', async () =>
   await push([], 0, { offset: 480 });
   const day = [0, 1, 2, 3, 4, 5, 6].map(i => addDays(w.date, -i)); // whatever weekday it is, a plan with push every day shows the lift
   await push([{ kind: 'profile', id: 'me', at: Date.now(), value: { sex: 'm', born: 2000, height: 175, goalKg: 80, mode: 'gain', plan: { days: Object.fromEntries(day.map((_, i) => [i, 'push'])), sessions: { push: [{ ex: 'fly', sets: 2 }] } }, baseline: { fly: { kg: 45, reps: 9 } } } }]);
-  assert.deepEqual((await get()).json.lift, { name: 'Pec deck fly', kg: 45, reps: 9 });
+  assert.deepEqual((await get()).json.lift, { name: 'Pec deck fly', kg: 45, reps: 8 });
 });
 
 test('widget reads only part of a long history but says exactly what the phone says', async () => {

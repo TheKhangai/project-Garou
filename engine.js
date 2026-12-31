@@ -10,23 +10,24 @@ export const MUSCLES = {
 const E = (name, direct, indirect = '', o = {}) =>
   ({ name, direct: direct.split(' '), indirect: indirect ? indirect.split(' ') : [], range: [6, 10], bw: 0, load: 'total', reps: 'other', ...o });
 const HEAVY = [4, 8], LIGHT = [8, 12], HAND = { load: 'hand' }, SMITH = { load: 'side', smith: true }, PRESS = { range: HEAVY, reps: 'press' };
+const free = e => ({ ...e, free: true }); // a failed rep here pins you, costs form or tires the whole body
 export const EXERCISES = {
-  bench: E('Bench press', 'chest', 'triceps fdelt', { ...PRESS, club: true }),
+  bench: free(E('Bench press', 'chest', 'triceps fdelt', { ...PRESS, club: true })),
   smithincline: E('Smith close-grip incline press', 'chest fdelt', 'triceps', { ...PRESS, ...SMITH }),
-  incline: E('Incline barbell press', 'chest fdelt', 'triceps', PRESS),
-  dbbench: E('Dumbbell bench press', 'chest', 'triceps fdelt', { ...PRESS, ...HAND }),
+  incline: free(E('Incline barbell press', 'chest fdelt', 'triceps', PRESS)),
+  dbbench: free(E('Dumbbell bench press', 'chest', 'triceps fdelt', { ...PRESS, ...HAND })),
   chestmachine: E('Machine chest press', 'chest', 'triceps fdelt', PRESS),
   fly: E('Pec deck fly', 'chest'),
-  dip: E('Dip', 'chest triceps', 'fdelt', { ...PRESS, bw: 1 }),
+  dip: free(E('Dip', 'chest triceps', 'fdelt', { ...PRESS, bw: 1 })),
   pushup: E('Push-up', 'chest', 'triceps fdelt', { range: [8, 20], bw: 0.64, reps: 'press' }),
-  ohp: E('Overhead press', 'fdelt', 'triceps sdelt', { ...PRESS, club: true }),
-  dbpress: E('Dumbbell shoulder press', 'fdelt', 'triceps sdelt', { ...PRESS, ...HAND }),
+  ohp: free(E('Overhead press', 'fdelt', 'triceps sdelt', { ...PRESS, club: true })),
+  dbpress: free(E('Dumbbell shoulder press', 'fdelt', 'triceps sdelt', { ...PRESS, ...HAND })),
   lateral: E('Dumbbell lateral raise', 'sdelt', '', { range: LIGHT, ...HAND }),
   cablelateral: E('Single-arm cable lateral raise', 'sdelt', '', { range: LIGHT, ...HAND }),
   reardelt: E('Rear delt fly / face pull', 'rdelt', 'back', { range: LIGHT }),
-  pullup: E('Pull-up / chin-up', 'back', 'biceps rdelt', { range: HEAVY, bw: 1 }),
+  pullup: free(E('Pull-up / chin-up', 'back', 'biceps rdelt', { range: HEAVY, bw: 1 })),
   pulldown: E('Lat pulldown', 'back', 'biceps rdelt'),
-  row: E('Barbell row', 'back', 'biceps rdelt traps'),
+  row: free(E('Barbell row', 'back', 'biceps rdelt traps')),
   widerow: E('Wide-grip upper back row', 'back rdelt', 'biceps traps', { range: HEAVY }),
   cablerow: E('Close-grip row', 'back', 'biceps rdelt traps'),
   shrug: E('Shrug', 'traps'),
@@ -36,16 +37,16 @@ export const EXERCISES = {
   pushdown: E('Triceps pushdown', 'triceps'),
   ohext: E('Single-arm triceps extension', 'triceps', '', HAND),
   skull: E('Skull crusher', 'triceps'),
-  squat: E('Squat', 'quads glutes', 'adductors', { range: HEAVY, club: true }),
+  squat: free(E('Squat', 'quads glutes', 'adductors', { range: HEAVY, club: true })),
   hack: E('Hack squat', 'quads', 'glutes', { reps: 'legpress' }),
   legpress: E('Leg press', 'quads', 'glutes adductors', { reps: 'legpress' }),
-  split: E('Bulgarian split squat / lunge', 'quads glutes', 'adductors', HAND),
+  split: free(E('Bulgarian split squat / lunge', 'quads glutes', 'adductors', HAND)),
   legext: E('Leg extension', 'quads'),
-  deadlift: E('Deadlift', 'hams glutes', 'back traps quads', { range: [3, 6], club: true }),
-  rdl: E('Romanian deadlift', 'hams glutes', 'back', { range: HEAVY }),
-  sldl: E('Machine stiff-leg deadlift', 'hams glutes', 'back', { range: HEAVY }),
+  deadlift: free(E('Deadlift', 'hams glutes', 'back traps quads', { range: [3, 6], club: true })),
+  rdl: free(E('Romanian deadlift', 'hams glutes', 'back', { range: HEAVY })),
+  sldl: free(E('Machine stiff-leg deadlift', 'hams glutes', 'back', { range: HEAVY })),
   legcurl: E('Seated leg curl', 'hams'),
-  hipthrust: E('Hip thrust', 'glutes', 'hams'),
+  hipthrust: free(E('Hip thrust', 'glutes', 'hams')),
   adduction: E('Hip adduction', 'adductors'),
   calf: E('Machine calf raise', 'calves', '', { range: LIGHT }),
   smithcalf: E('Smith calf raise', 'calves', '', { ...SMITH, load: 'total' }),
@@ -221,26 +222,35 @@ export function strengthHistory(sets, exId, exercises, ctx) {
   return Object.keys(best).sort().map(d => [dayNum(d), best[d]]);
 }
 
+// How many reps to leave in set n of `of`. Muscle grows a little more close to failure, strength does not care, fatigue does (Robinson 2024, Refalo 2024, Hermann 2025). The split between lifts is our own reading of them.
+// An own exercise counts as free when it is written as a total weight and works more than one muscle.
+export function effort(ex, n = 0, of = 2) {
+  const last = n >= of - 1;
+  if (ex.free ?? (!ex.reps && ex.load === 'total' && ex.indirect?.length > 0)) return last ? { rir: 1, text: '1 RIR' } : { rir: 1, text: '1–2 RIR' };
+  return last ? { rir: 0, text: 'failure' } : { rir: 1, text: '0–1 RIR' };
+}
 // Double progression: add reps until the top of the range, then add weight.
-export function nextTarget(sets, exId, ex, today, baseline) {
-  const past = sets.filter(s => s.ex === exId && s.date < today), [lo, hi] = ex.range;
+export function nextTarget(sets, exId, ex, today, baseline, of = 2) {
+  // everything here is counted in reps at the planned RIR: 7 to failure is worth 6 with one left
+  const { rir } = effort(ex, 0, of), plan = s => ({ ...s, reps: Math.max(1, s.reps + (s.rir || 0) - rir) });
+  const all = sets.filter(s => s.ex === exId && s.date < today), past = all.map(plan), [lo, hi] = ex.range;
   // two or more reps short of the range is a test, not a growth set: same strength, written as a lighter set one rep into the range
   const fit = t => {
-    if (t.reps >= lo - 1 || ex.bw) return t;
-    const step = t.kg >= 40 ? 2.5 : 1.25, kg = writtenLoad(totalLoad(t.kg, ex) * repFactor(t.reps, ex.reps) / repFactor(lo + 1, ex.reps), ex);
+    if (t.reps + rir >= lo - 1 || ex.bw) return t;
+    const step = t.kg >= 40 ? 2.5 : 1.25, kg = writtenLoad(totalLoad(t.kg, ex) * repFactor(t.reps + rir, ex.reps) / repFactor(lo + 1 + rir, ex.reps), ex);
     return { ...t, kg: Math.max(step, Math.floor(kg / step + 1e-9) * step), reps: lo + 1, eased: true };
   };
-  if (!past.length) return baseline ? fit({ date: null, last: [], kg: baseline.kg, reps: baseline.reps }) : null;
+  if (!past.length) return baseline ? fit({ date: null, last: [], ...plan({ kg: baseline.kg, reps: baseline.reps }), rir }) : null;
   // Beat the best of the last three sessions within three weeks, not the last one: after a tired day, or a lift done late in a long session, the last one is too low a bar.
-  const ctx = { bodyKg: 70 }, worth = s => totalLoad(s.kg, ex, ctx) * repFactor(s.reps, ex.reps); // the body weight only ranks the lifter's own sets
+  const ctx = { bodyKg: 70 }, worth = s => totalLoad(s.kg, ex, ctx) * repFactor(s.reps + rir, ex.reps); // the body weight only ranks the lifter's own sets
   const newest = past.reduce((a, s) => s.date > a ? s.date : a, ''), dates = [...new Set(past.map(s => s.date))].sort().slice(-3).filter(d => d >= addDays(newest, -21));
-  const top = past.filter(s => dates.includes(s.date)).reduce((a, s) => worth(s) >= worth(a) ? s : a), date = top.date, last = past.filter(s => s.date === date);
+  const top = past.filter(s => dates.includes(s.date)).reduce((a, s) => worth(s) >= worth(a) ? s : a), date = top.date, last = all.filter(s => s.date === date);
   if (top.reps >= hi) { // heavier: as many reps as the same strength gives there
     const step = top.kg >= 40 ? 2.5 : 1.25, kg = top.kg + Math.max(step, Math.round(top.kg * 0.025 / step) * step);
     let reps = lo; while (reps < hi && worth({ kg, reps: reps + 1 }) <= worth(top)) reps++;
-    return { date, last, kg, reps };
+    return { date, last, kg, reps, rir };
   }
-  const f = fit({ date, last, kg: top.kg, reps: top.reps });
+  const f = fit({ date, last, kg: top.kg, reps: top.reps, rir });
   return f.eased ? f : { ...f, reps: top.reps + 1 };
 }
 
@@ -541,7 +551,7 @@ export function weekReview(state, today) {
   let tried = 0, hit = 0; // the targets the app gave, and how many were reached
   for (const k of new Set(mine.map(s => `${s.date} ${s.ex}`))) {
     const [d, id] = k.split(' '), t = nextTarget(sets, id, exercises[id], d, profile.baseline?.[id]); if (!t) continue;
-    tried++; if (mine.some(s => s.date === d && s.ex === id && (s.kg > t.kg && s.reps >= exercises[id].range[0] || s.kg === t.kg && s.reps >= t.reps))) hit++;
+    tried++; if (mine.some(s => s.date === d && s.ex === id && (s.kg > t.kg && s.reps >= exercises[id].range[0] || s.kg === t.kg && s.reps + s.rir >= t.reps + t.rir))) hit++;
   }
   const out = { from, to, trained: new Set(mine.map(s => s.date)).size, planned: Object.keys(plan.days).length, sets: mine.length, plannedSets: Object.values(plan.days).reduce((n, k) => n + (plan.sessions[k] || []).reduce((m, i) => m + i.sets, 0), 0),
     tried, hit, pace: a.pace === undefined ? null : a.pace * a.kg / 100, kcal: avg('kcal'), targetKcal: a.targetKcal, protein: vals('protein').filter(p => p >= a.macro.protein * 0.9).length, proteinDays: vals('protein').length, sleep: avg('sleep'),
@@ -753,7 +763,7 @@ export function reviewPlan(plan, exercises) {
 export function todayPlan({ sets, profile, exercises }, today) {
   const plan = profile?.plan || DEFAULT_PLAN, session = plan.days[weekday(today)] || null, mine = sets.filter(s => s.date === today);
   const items = (session ? plan.sessions[session] || [] : []).filter(i => exercises[i.ex]).map(i => ({
-    ...i, name: exercises[i.ex].name, done: mine.filter(s => s.ex === i.ex).length, target: nextTarget(sets, i.ex, exercises[i.ex], today, profile?.baseline?.[i.ex]) }));
+    ...i, name: exercises[i.ex].name, done: mine.filter(s => s.ex === i.ex).length, target: nextTarget(sets, i.ex, exercises[i.ex], today, profile?.baseline?.[i.ex], i.sets) }));
   let next = null;
   for (let n = 1; n <= 7 && !next; n++) { const s = plan.days[weekday(addDays(today, n))]; if (s) next = { date: addDays(today, n), session: s }; }
   return { session, items, current: items.find(i => i.done < i.sets) || null, setsDone: items.reduce((n, i) => n + Math.min(i.done, i.sets), 0), setsTotal: items.reduce((n, i) => n + i.sets, 0), next };
