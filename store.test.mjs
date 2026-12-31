@@ -144,7 +144,7 @@ test('Health import fills and refreshes, never replaces what was typed', () => {
 
 test('connect refuses a bad address or token; disconnect keeps the data', async () => {
   const srv = server(), a = phone(srv); a.put([set('s1')]);
-  await assert.rejects(a.connect('http://x.test', TOKEN), /https/); await assert.rejects(a.connect('abc', TOKEN), /хаяг/); await assert.rejects(a.connect(URL, 'b'.repeat(43)), /Token/); await assert.rejects(a.tokens(), /серверт/);
+  await assert.rejects(a.connect('http://x.test', TOKEN), /https/); await assert.rejects(a.connect('abc', TOKEN), /хаяг/); await assert.rejects(a.connect(URL, 'b'.repeat(43)), /Token/); await assert.rejects(a.token('widget'), /серверт/);
   assert.equal(a.syncStatus().state, 'off'); await a.connect(URL, TOKEN); assert.ok(!a.exportBackup().includes(TOKEN));
   a.disconnect(); assert.equal(a.getState().sets.length, 1); assert.equal(a.syncStatus().state, 'off');
 });

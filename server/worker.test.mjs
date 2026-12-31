@@ -75,6 +75,15 @@ test('Health text: stored, refreshed, hand edit kept even if it was synced later
   const bad = await health('hello'); assert.equal(bad.status, 400); assert.match(bad.json.error, /Shortcut/);
 });
 
+test('Shortcut address: write-only token in the path, one scope replaced at a time', async () => {
+  const body = '@@type\nSteps\n@@start\n2026-12-27T00:00:00+08:00\n@@value\n7001\n@@unit\ncount', send = t => call('POST', `/v1/health/${t}`, { auth: '', body, headers: { 'content-type': 'text/plain' } });
+  assert.deepEqual((await send(narrow.ingest)).json, { days: 1, count: 1, changed: 1 });
+  assert.equal((await send(narrow.widget)).status, 403); assert.equal((await send('x'.repeat(43))).status, 401); assert.equal((await call('GET', `/v1/health/${narrow.ingest}`, { auth: '' })).status, 404);
+  const fresh = (await call('POST', '/v1/tokens?scope=ingest')).json; assert.deepEqual(Object.keys(fresh), ['ingest']);
+  assert.equal((await send(narrow.ingest)).status, 401); assert.notEqual((await call('GET', '/v1/widget', { auth: narrow.widget })).status, 401); narrow.ingest = fresh.ingest;
+  assert.equal((await call('POST', '/v1/tokens?scope=app')).status, 400);
+});
+
 test('widget: needs a profile, then today at the user\'s own clock', async () => {
   const get = async () => call('GET', '/v1/widget', { auth: narrow.widget });
   assert.equal((await get()).status, 409);
@@ -96,7 +105,7 @@ test('widget reads only part of a long history but says exactly what the phone s
   for (const back of [400, 300, 200, 150]) { list.push({ kind: 'day', id: `${addDays(today, -back)}:kg`, value: 60 + back / 100 }); one('b' + back, back, 'bench', 60 + back / 10); one('q' + back, back, 'squat', 100 - back / 10); one('d' + back, back, 'deadlift', 120); }
   for (let back = 40; back >= 0; back -= 4) { one('r' + back, back, 'bench', 80 - back / 4); list.push({ kind: 'day', id: `${addDays(today, -back)}:kcal`, value: 2500 }); }
   a.put(list); await a.sync(); assert.equal(a.syncStatus().message, '');
-  const auth = (await a.tokens()).widget, get = async () => (await call('GET', '/v1/widget', { auth })).json;
+  const auth = await a.token('widget'), get = async () => (await call('GET', '/v1/widget', { auth })).json;
   assert.deepEqual(await get(), widget(a.getState(), today)); assert.deepEqual(await get(), widget(a.getState(), today));
   a.put([{ kind: 'day', id: `${today}:kcal`, value: 1000 }]); await a.sync(); assert.deepEqual(await get(), widget(a.getState(), today));
 });

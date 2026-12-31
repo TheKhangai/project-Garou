@@ -192,7 +192,8 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
     importHealth: text => importDays(parseHealth(text), true),
     importCronometer: text => importDays(parseCronometer(text), false),
     syncStatus: () => ({ state: db.server ? phase : 'off', at: db.syncedAt, message, url: db.server?.url || null }),
-    async tokens() { const { ingest, widget } = await api(connected(), 'POST', '/v1/tokens'); return { ingest, widget }; },
+    async token(scope) { return (await api(connected(), 'POST', `/v1/tokens?scope=${scope}`))[scope]; }, // the old one of this scope stops working
+    healthAt: () => Object.entries(db.records).reduce((t, [k, r]) => r.src === 'import' && k.startsWith('day:') ? Math.max(t, r.at) : t, 0),
     async deleteServerData() { await api(connected(), 'DELETE', '/v1/me'); disconnect(); },
   };
 }
@@ -200,5 +201,5 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
 const memory = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: k => void m.delete(k) }; };
 const browser = typeof document !== 'undefined';
 if (browser) navigator.storage?.persist?.();
-export const { getState, subscribe, put, importHealth, importCronometer, exportBackup, importBackup, sync, syncStatus, connect, disconnect, tokens, deleteServerData } =
+export const { getState, subscribe, put, importHealth, importCronometer, exportBackup, importBackup, sync, syncStatus, connect, disconnect, token, healthAt, deleteServerData } =
   createStore(browser ? { storage: localStorage, events: window } : { storage: memory() });

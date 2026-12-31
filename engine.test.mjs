@@ -185,3 +185,11 @@ test('muscle rank counts the gain since the start, and 1RM is never under a weig
   q.sets.push({ id: 'top', date: '2026-12-31', ex: 'bench', kg: 100, reps: 1, rir: 0 });
   assert.ok(E.analyse(q, '2026-12-31').lifts.bench.now >= 100);
 });
+
+test('columns from the Health shortcut', () => {
+  const at = d => `2026-12-${d}T07:30:00+08:00`;
+  const text = `@@type\nWeight\nBody Fat Percentage\nSteps\nDietary Energy\nDietary Energy\nProtein\n@@start\n${[30, 30, 30, 29, 30, 30].map(at).join('\n')}\n@@value\n70,4\n0.152\n9,120\n2510\n10460\n120.5\n@@unit\nkg\n%\nsteps\nkcal\nkJ\ng\n`;
+  assert.deepEqual(E.parseHealth(text).days, { '2026-12-30': { kg: 70.4, fat: 15.2, steps: 9120, kcal: 2500, protein: 120.5 }, '2026-12-29': { kcal: 2510 } });
+  assert.throws(() => E.parseHealth('@@type\n\n@@start\n\n@@value\n\n@@unit\n'), /Data Access/);
+  assert.throws(() => E.parseHealth('@@type\nWeight\nSteps\n@@start\n2026-12-30\n@@value\n70\n@@unit\nkg'), /дутуу/);
+});

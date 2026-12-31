@@ -1,5 +1,7 @@
 // Garou lock screen widget for Scriptable (iOS 16+). Run it once in the app to enter the server address and the widget token.
 const APP = 'https://thekhangai.github.io/project-Garou/', KEY = 'garou-widget';
+const SETUP = null; // the app puts { url, token } here when it copies the script
+if (SETUP) Keychain.set(KEY, JSON.stringify(SETUP));
 const fm = FileManager.local(), CACHE = fm.joinPath(fm.documentsDirectory(), 'garou-widget.json');
 
 async function ask() {

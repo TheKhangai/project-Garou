@@ -2,7 +2,10 @@ import { addDays, parseHealth, widget } from '../engine.js';
 import { clean, fromDays, toState } from '../records.js';
 
 const MAX_BODY = 1_000_000, MAX_CHANGES = 500, MAX_IMPORT = 5000, MAX_RECORDS = 50_000, PAGE = 500;
+const SHORTCUT = 'https://thekhangai.github.io/project-Garou/shortcut/Garou.shortcut';
 const ORIGIN = /^(https:\/\/thekhangai\.github\.io|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
+
+const INGEST = /^\/v1\/health\/([\w-]{43})$/; // the Shortcut has one field to fill in, so its write-only token is part of the address
 
 class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -19,7 +22,7 @@ async function readBody(request) {
 }
 
 async function user(request, db, scope) {
-  const token = request.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];
+  const token = request.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1] || (scope === 'ingest' && new URL(request.url).pathname.match(INGEST)?.[1]);
   const row = token && await db.prepare('SELECT u.*, t.scope FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.hash = ?').bind(await sha256(token)).first();
   if (!row) throw new HttpError(401, 'Token хүчингүй байна. Дахин холбоно уу.');
   if (row.scope !== scope) throw new HttpError(403, 'Энэ token-д ийм эрх алга.');
@@ -107,9 +110,11 @@ async function lockScreen(request, db) {
 }
 
 async function tokens(request, db) {
-  const u = await user(request, db, 'app'), out = { ingest: newToken(), widget: newToken() }, now = Date.now();
+  const only = new URL(request.url).searchParams.get('scope'), scopes = ['ingest', 'widget'].filter(x => !only || x === only);
+  if (!scopes.length) throw new HttpError(400, 'Ийм эрх алга.');
+  const u = await user(request, db, 'app'), out = Object.fromEntries(scopes.map(x => [x, newToken()])), now = Date.now();
   const add = async scope => db.prepare('INSERT INTO tokens (hash, user_id, scope, created) VALUES (?, ?, ?, ?)').bind(await sha256(out[scope]), u.id, scope, now);
-  await db.batch([db.prepare("DELETE FROM tokens WHERE user_id = ? AND scope IN ('ingest', 'widget')").bind(u.id), await add('ingest'), await add('widget')]);
+  await db.batch([...scopes.map(x => db.prepare('DELETE FROM tokens WHERE user_id = ? AND scope = ?').bind(u.id, x)), ...await Promise.all(scopes.map(add))]);
   return out;
 }
 
@@ -129,9 +134,10 @@ const ROUTES = { 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widg
 
 export default {
   async fetch(request, env) {
-    const origin = request.headers.get('origin'), route = `${request.method} ${new URL(request.url).pathname}`;
+    const origin = request.headers.get('origin'), path = new URL(request.url).pathname, route = `${request.method} ${INGEST.test(path) ? '/v1/health' : path}`;
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', vary: 'Origin', ...(origin && ORIGIN.test(origin) && { 'access-control-allow-origin': origin }) };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...headers, 'access-control-allow-methods': 'GET, POST, DELETE', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400' } });
+    if (route === 'GET /shortcut') return Response.redirect(SHORTCUT, 302); // another origin, so the installed app opens it in a Safari sheet that can hand it to Shortcuts
     try {
       if (!Object.hasOwn(ROUTES, route)) throw new HttpError(404, 'Ийм хаяг алга.');
       return Response.json(await ROUTES[route](request, env.DB), { headers });

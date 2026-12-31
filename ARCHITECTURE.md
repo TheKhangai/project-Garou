@@ -19,6 +19,7 @@ iPhone     ┘                                         ↑↓ POST /v1/sync
 | `ui.js`, `style.css`, `index.html` | screens only. Never touches localStorage or fetch | engine, store, coach |
 | `server/` | Cloudflare Worker + D1 | engine, records |
 | `widget/garou.js` | Scriptable script | nothing |
+| `shortcut/` | `build.py` writes the Health Shortcut, `Garou.shortcut` is the signed file the app hands out | nothing |
 
 ## State (what the engine takes)
 ```
@@ -53,7 +54,8 @@ sync() -> Promise<void>          // safe to call any time
 syncStatus() -> { state: 'off' | 'idle' | 'syncing' | 'offline' | 'error', at: ms | null, message, url }
 connect(url, token) -> Promise   // checks the token, first full sync
 disconnect()
-tokens() -> Promise<{ ingest, widget }>   // creates narrow tokens for the Shortcut and the widget
+token('ingest' | 'widget') -> Promise<string>   // a new narrow token; the old one of that scope stops working
+healthAt() -> ms                 // when Health data last arrived, 0 = never
 deleteServerData() -> Promise
 ```
 

@@ -528,7 +528,21 @@ function sleepByNight(starts, ends, kinds) {
 }
 
 // Text made by the iOS Shortcut: a section name, then all dates, then all values.
+// Columns from shortcut/build.py: the n-th line of each belongs to the n-th sample. Rewritten as the sections below.
+const TYPE = [[/diet|consumed/i, 'KCAL'], [/protein/i, 'PROTEIN'], [/step/i, 'STEPS'], [/fat/i, 'FAT'], [/waist/i, 'WAIST'], [/weight|body mass$/i, 'WEIGHT']];
+function columns(text) {
+  const col = {}; let cur;
+  for (const l of text.replace(/\r/g, '').trim().split('\n')) l.startsWith('@@') ? cur = col[l.trim()] = [] : cur?.push(l.trim());
+  const type = (col['@@type'] || []).filter(Boolean), start = (col['@@start'] || []).filter(Boolean), value = (col['@@value'] || []).filter(Boolean), unit = col['@@unit'] || [];
+  if (!type.length) throw new Error('Health-ээс дата ирсэнгүй. iPhone-ийн Settings, Health, Data Access & Devices, Shortcuts дээр бүгдийг асаагаад утсаа түгжээгүй үед дахин ажиллуул.');
+  if (type.length !== start.length || type.length !== value.length || type.length !== unit.length) throw new Error(`Health-ийн дата дутуу ирлээ: ${type.length} төрөл, ${start.length} огноо, ${value.length} утга, ${unit.length} нэгж.`);
+  const out = {};
+  type.forEach((t, i) => { const k = TYPE.find(([re]) => re.test(t))?.[1]; if (k) (out[k] ||= [k]).push(start[i], `${value[i].replace(/[^\d.,\s-]/g, '')} ${unit[i]}`); });
+  return Object.values(out).flat().join('\n');
+}
+
 export function parseHealth(text) {
+  if (text.trimStart().startsWith('@@type')) text = columns(text);
   const parts = {}; let cur = null;
   for (const line of text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('‹'))) { // ‹…› = template line left unfilled
     const name = line.toLowerCase().replace(/:$/, ''), key = Object.hasOwn(SECTION, name) && SECTION[name];
@@ -553,6 +567,8 @@ export function parseHealth(text) {
       if (/lb/i.test(values[i])) v *= 0.45359237;
       if (/kj/i.test(values[i])) v /= 4.184;
       if (/\bin\b/i.test(values[i])) v *= 2.54;
+      if (/\dm$|\sm$/.test(values[i])) v *= 100;
+      if (/\sg$/.test(values[i]) && key === 'kg') v /= 1000;
       if (key === 'fat' && v <= 1) v *= 100;
       if (Number.isFinite(v)) (groups[d.slice(0, 10)] ||= []).push(v);
     });
