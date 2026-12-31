@@ -6,6 +6,8 @@
   "preview_urls": false,
   "observability": { "enabled": false },
   "triggers": { "crons": ["*/5 * * * *"] }, // notifications
+  "durable_objects": { "bindings": [{ "name": "REST", "class_name": "Rest" }] }, // the alarm at the end of a rest
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Rest"] }],
   "ai": { "binding": "AI" },
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }], // sign-up and sign-in, per address
   // database_id: printed by `npx wrangler d1 create garou`

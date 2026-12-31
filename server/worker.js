@@ -189,6 +189,28 @@ async function remind(db, env) {
   }
 }
 
+// The end of a rest, to the second: a cron only knows minutes and a locked phone runs no timers. One object per person holds one alarm; a new set replaces it.
+async function rest(request, db, env) {
+  const u = await user(request, db, 'app'), b = await json(request);
+  if (!Number.isInteger(b.sec) || b.sec < 0 || b.sec > 600 || (b.next !== undefined && !text(b.next, 120))) throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
+  await env.REST.get(env.REST.idFromName(u.id)).fetch('https://rest/', { method: 'POST', body: JSON.stringify({ user: u.id, sec: b.sec, next: b.next }) });
+  return { on: b.sec > 0 };
+}
+export class Rest {
+  constructor(ctx, env) { this.storage = ctx.storage; this.env = env; }
+  async fetch(request) {
+    const b = await request.json();
+    if (b.sec) { await this.storage.put('rest', b); await this.storage.setAlarm(Date.now() + b.sec * 1000); } else { await this.storage.deleteAlarm(); await this.storage.deleteAll(); }
+    return new Response();
+  }
+  async alarm() {
+    const b = await this.storage.get('rest'); if (!b) return;
+    await this.storage.deleteAll(); // first: a retried alarm must not ring twice
+    const { results } = await this.env.DB.prepare('SELECT endpoint, p256dh, auth FROM pushes WHERE user_id = ?').bind(b.user).all();
+    await Promise.allSettled(results.map(p => send({ endpoint: p.endpoint, keys: p }, { tag: 'rest', title: 'Амралт дууслаа', body: b.next || 'Дараагийн сетээ эхэл.' }, this.env.VAPID, { ttl: 60, urgency: 'high' })));
+  }
+}
+
 async function tokens(request, db) {
   const only = new URL(request.url).searchParams.get('scope'), scopes = ['ingest', 'widget'].filter(x => !only || x === only);
   if (!scopes.length) throw new HttpError(400, 'Ийм эрх алга.');
@@ -231,7 +253,7 @@ async function coach(request, db, { AI: ai }) {
   throw new HttpError(502, 'AI хариулсангүй. Дахин оролдоно уу.');
 }
 
-const ROUTES = { 'POST /v1/challenge': challenge, 'POST /v1/signup': signup, 'POST /v1/signin': signin, 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'POST /v1/push': subscribe, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
+const ROUTES = { 'POST /v1/challenge': challenge, 'POST /v1/signup': signup, 'POST /v1/signin': signin, 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'POST /v1/push': subscribe, 'POST /v1/rest': rest, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
 
 export default {
   async scheduled(event, env) { await remind(env.DB, env); },

@@ -172,6 +172,20 @@ test('Face ID can be added to an account that has only a token, and goes away wi
   assert.equal((await fetch(`${URL}/v1/signin`, { method: 'POST', body: JSON.stringify(await me.get(await me.ask())) })).status, 401);
 });
 
+test('rest alarm: a new set replaces the old one, a cancelled one is silent, it rings every phone once', async t => {
+  assert.equal((await call('POST', '/v1/rest', { auth: narrow.widget, body: { sec: 1 } })).status, 403);
+  for (const body of [{}, { sec: -1 }, { sec: 601 }, { sec: 1.5 }, { sec: 5, next: 7 }, { sec: 5, next: 'x'.repeat(121) }]) assert.equal((await call('POST', '/v1/rest', { body })).status, 400);
+  assert.deepEqual((await call('POST', '/v1/rest', { body: { sec: 180, next: 'Bench press, 65 × 6' } })).json, { on: true }); assert.deepEqual((await call('POST', '/v1/rest', { body: { sec: 0 } })).json, { on: false });
+  const { createECDH, generateKeyPairSync } = await import('node:crypto'), { Rest } = await import('./worker.js'), sent = [], m = new Map(); let alarm = null;
+  const phones = ['a', 'b'].map(x => ({ endpoint: `https://web.push.apple.com/${x}`, p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: 'A'.repeat(22) }));
+  t.mock.method(globalThis, 'fetch', async (url, o) => { sent.push(o); return new Response(null, { status: 201 }); });
+  const r = new Rest({ storage: { put: async (k, v) => m.set(k, v), get: async k => m.get(k), deleteAll: async () => m.clear(), setAlarm: async x => { alarm = x; }, deleteAlarm: async () => { alarm = null; } } }, { VAPID: JSON.stringify(generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' })), DB: { prepare: () => ({ bind: () => ({ all: async () => ({ results: phones }) }) }) } });
+  const ask = b => r.fetch(new Request('https://rest/', { method: 'POST', body: JSON.stringify({ user: 'u', ...b }) }));
+  await ask({ sec: 180 }); const first = alarm; await ask({ sec: 300 }); assert.ok(alarm > first + 100000);
+  await r.alarm(); assert.equal(sent.length, 2); assert.equal(sent[0].headers.ttl, '60'); await r.alarm(); assert.equal(sent.length, 2);
+  await ask({ sec: 180 }); await ask({ sec: 0 }); assert.equal(alarm, null); await r.alarm(); assert.equal(sent.length, 2);
+});
+
 test('strangers are slowed down before anything touches the database', async () => {
   const env = { LIMIT: { limit: async () => ({ success: false }) } };
   for (const path of ['challenge', 'signup', 'signin']) assert.equal((await worker.fetch(new Request(`https://x.test/v1/${path}`, { method: 'POST', body: '{}' }), env)).status, 429);

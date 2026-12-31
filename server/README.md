@@ -28,6 +28,7 @@ Lost token: `node create-user.mjs --remote --user <id>`. Later updates: `npx wra
 | `GET /v1/widget` | widget | the engine's `widget()` for today at the user's own clock (UTC+8 until the phone sends its offset) |
 | `POST /v1/tokens?scope=ingest` | app | `{ ingest }` (or `widget`; both without `scope`), the old one stops working |
 | `POST /v1/push` | app | a browser's push subscription -> `{ on: true }` once a first message was accepted; a cron then sends what `notices()` finds |
+| `POST /v1/rest` | app | `{ sec, next? }` -> a notification after `sec` seconds, from a Durable Object alarm; `sec: 0` calls it off |
 | `POST /v1/coach` | app | `{ system, messages: [{ role, content }] }` -> server-sent events as the model writes, on the account's free Workers AI allowance; 429 when it or the person's 15 questions a day are used up |
 | `GET /shortcut` | none | the signed Shortcut, as a download |
 | `GET /v1/export` | app | a backup file the app can import |

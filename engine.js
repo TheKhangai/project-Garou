@@ -194,6 +194,7 @@ export function e1rm(set, ex, ctx) {
 // Curve through the published efficiency tiers (4, 10, 18.5, 29 sets = 1..4 x 2.05 %); square-root best fit
 export const growth = sets => Math.max(0, 1.764 * Math.sqrt(sets) - 1.48);
 export const HARD_RIR = 4;
+export const REST = 180; // seconds between sets, the user's choice; growth shows no difference past 90 s (SOURCES.rest), heavy sets keep their reps better
 
 // Net kcal of a cardio session, resting cost taken off, by the ACSM equations (VO2 in ml/kg/min, 5 kcal a litre of oxygen).
 // Stairs: 20 cm steps, climbing only, because a stair machine has no way down.
@@ -726,7 +727,7 @@ export function reviewPlan(plan, exercises) {
     x.sets = x.list.reduce((n, i) => n + i.sets, 0); x.load = {};
     for (const i of x.list) for (const [l, w] of [[exercises[i.ex].direct, 1], [exercises[i.ex].indirect, 0.5]]) for (const m of l) x.load[m] = (x.load[m] || 0) + i.sets * w;
     for (const m in x.load) { out.weekly[m] += x.load[m]; if (x.load[m] >= 2) (hits[m] ||= []).push(x.d); }
-    out.days.push({ session: x.k, sets: x.sets, minutes: Math.round((x.sets * 2.75 + 8) / 5) * 5 }); // 45 s of work and 2 min of rest per set, 8 min to warm up
+    out.days.push({ session: x.k, sets: x.sets, minutes: Math.round((x.sets * (0.75 + REST / 60) + 8) / 5) * 5 }); // 45 s of work and the rest per set, 8 min to warm up
   }
   const main = Object.keys(MUSCLES).filter(m => !SMALL.includes(m)), v = out.weekly;
   const low = main.filter(m => v[m] < 4), edge = main.filter(m => v[m] >= 4 && v[m] < 5), high = main.filter(m => v[m] > 20), once = main.filter(m => v[m] >= 4 && (hits[m]?.length || 0) < 2);

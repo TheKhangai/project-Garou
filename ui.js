@@ -3,7 +3,7 @@ import { rise } from './rise.js';
 import * as E from './engine.js';
 import * as S from './store.js';
 import * as C from './coach.js';
-const { fmt, isoDate, addDays, dayNum, MUSCLES, SOURCES, SESSIONS } = E;
+const { fmt, isoDate, addDays, dayNum, MUSCLES, SOURCES, SESSIONS, REST } = E;
 
 // ---------- small tools ----------
 const $ = q => document.querySelector(q);
@@ -227,12 +227,17 @@ function logger(i, first) {
 const effortText = i => { const l = Array.from({ length: i.sets }, (_, n) => plannedRir(i, n).text); return `${l.length > 1 ? `${l[0]}, сүүлийн сет ${l.at(-1)}` : l[0]}`; };
 const exRow = i => `<button type="button" class="row ${i.done >= i.sets ? 'off' : ''}" data-a="pick" data-v="${esc(i.ex)}" data-key="i-${esc(i.ex)}"><i class="tag ${hue(s.exercises[i.ex])}"></i><span><b>${esc(i.name)}</b><small>${i.done ? s.sets.filter(x => x.date === today && x.ex === i.ex).map(setText).join(', ') : aim(i.target, s.exercises[i.ex]) + was(i.target)}</small><small class="effort">${effortText(i)}</small></span><em>${i.done >= i.sets ? icon('<path d="m7 12.500 3.500 3.500L17 8.500"/>') : `${i.done}/${i.sets}`}</em>${icon(I.go)}</button>`;
 const was = t => t?.last?.length ? `, өмнө ${t.last[0].kg === t.kg ? '' : n2(t.last[0].kg) + ' '}× ${t.last[0].reps}` : '';
-const REST = 120;
 function restPill(over) {
   const mine = s.sets.filter(x => x.date === today); if (!mine.length || !ui.rest || Date.now() - ui.rest > 6e5) return '';
   return `<div class="glass rest" data-key="rest">${over ? '<span id="over">Сүүлийн сет бүртгэгдлээ</span>' : `<span id="clock" role="timer">${clock()}</span>`}${ui.lastSet && s.sets.some(x => x.id === ui.lastSet) ? btn('undo', over ? 'Буцаах' : 'Сүүлийн сетийг буцаах', { cls: 'link' }) : ''}${btn('restoff', icon(I.close), { cls: 'plain', label: 'Амралтын цаг хаах' })}</div>`;
 }
 const mmss = x => `${Math.floor(Math.max(0, Math.ceil(x)) / 60)}:${pad(Math.max(0, Math.ceil(x)) % 60)}`;
+// The phone rings when the rest is over, also when it is locked. No signal in the gym: no ring, the clock on the screen still runs.
+function ringAfter(sec) {
+  if (!phonePush || S.syncStatus().state === 'off') return;
+  const i = sec && session().current, mine = i && s.sets.filter(x => x.date === today && x.ex === i.ex), g = i && guess(i, mine);
+  S.rest(sec, i ? `${i.name}${g.reps ? `, ${setText(g)}` : ''}`.slice(0, 120) : undefined).catch(() => {});
+}
 const clock = () => { const left = REST - Math.floor((Date.now() - ui.rest) / 1000); return left > 0 ? `<b>${Math.floor(left / 60)}:${pad(left % 60)}</b> амар` : `<b>+${Math.floor(-left / 60)}:${pad(-left % 60)}</b> эхэлж болно`; };
 
 const gear = () => btn('open', icon(I.gear), { cls: 'plain gear', v: 'settings', label: 'Тохиргоо' });
@@ -611,7 +616,7 @@ const sheets = {
     ${part('smith', 'Smith bar-ийн жин', p.smithBar ? `${n2(p.smithBar)} кг` : '0 кг, bar тооцохгүй', form('smith', `<p>Smith дээр та нэг талын жингээ бичдэг. Bar-ийн жинг мэдэхгүй бол 1RM бодсоноос бага гарна. Машин бүрийнх өөр, голдуу 7–20 кг: наалт дээр нь бичсэн байдаг, эсвэл ажилтнаас асуу.</p>${field('smith', 'smithBar', 'Bar, кг', p.smithBar ? n2(p.smithBar) : '')}${save()}`))}
     ${part('server', 'Бүртгэл', on ? word : 'Бүртгүүлээгүй', on ? `<p>${st.message ? esc(st.message) : 'Дата чинь серверт хадгалагдаж байна.'}</p>${ui.face ? '<p class="dim">Өөр утсанд Face ID-аар нэвтэрнэ.</p>' : `<p>Face ID нэмбэл утсаа сольсон ч нэг даралтаар нэвтэрнэ.</p>${btn('addface', 'Face ID нэмэх', { more: busy ? 'disabled' : '' })}`}<div class="btns">${btn('sync', 'Одоо синк хийх')}${btn('disconnect', 'Гарах')}</div>` : `${st.message ? `<p>${esc(st.message)}</p>` : ''}${account()}<details class="more"><summary>Өөрийн серверт холбох</summary>${serverForm()}</details>`)}
     ${row('open', 'phone', 'Apple Health холбох', S.healthAt() ? `Дата ${ago(S.healthAt()).toLowerCase()} орсон` : 'Жин, хоол, алхам өөрөө орно')}${on ? row('open', 'widget', 'Lock screen widget', 'Scriptable апп') : ''}
-    ${on ? part('push', 'Мэдэгдэл', phonePush ? 'Асаалттай' : 'Унтраалттай', `<p>Дасгалын өдөр хийгээгүй, оройн хоол дутуу, жин 4 хоног ороогүй үед л ирнэ. Болж байгаа өдөр юу ч ирэхгүй.</p>${phonePush ? btn('pushoff', 'Унтраах') : btn('pushon', busy ? 'Асааж байна…' : 'Асаах', { cls: 'main', more: busy ? 'disabled' : '' })}`) : ''}
+    ${on ? part('push', 'Мэдэгдэл', phonePush ? 'Асаалттай' : 'Унтраалттай', `<p>Дасгалын өдөр хийгээгүй, оройн хоол дутуу, жин 4 хоног ороогүй үед л ирнэ. Дасгалын дундуур амралт дуусахад бас дуугарна. Болж байгаа өдөр юу ч ирэхгүй.</p>${phonePush ? btn('pushoff', 'Унтраах') : btn('pushon', busy ? 'Асааж байна…' : 'Асаах', { cls: 'main', more: busy ? 'disabled' : '' })}`) : ''}
     ${part('csv', 'Cronometer CSV', 'Хуучин хоолны түүх', `<p>cronometer.com дээр More, Account, Export Data, <b>Daily Nutrition</b>.</p><label class="btn file">CSV сонгох<input type="file" data-c="csv" accept=".csv,text/csv"></label>`)}
     ${part('data', 'Нөөц ба устгах', 'JSON файл', `<p>${on ? 'Дата энэ утсанд, хуулбар нь таны серверт байна.' : 'Дата зөвхөн энэ утсанд байна. Аппыг устгавал хамт устах тул сард нэг нөөцөл.'}</p><div class="btns">${btn('export', 'Нөөц татах')}<label class="btn file">Сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label></div>${on ? btn('erase', 'Серверээс бүх датаг устгах', { cls: 'danger' }) : ''}`)}`;
   },
@@ -774,6 +779,7 @@ const forms = { // return true = saved, forget the draft
     const i = session().items.find(x => x.ex === ex), name = s.exercises[ex].name, what = `${name}, ${n2(v.kg)} кг × ${v.reps}`;
     const then = session().items.find(x => x.done < x.sets && x.ex !== ex); // the exercise is done: open the next one by itself
     keep({ rest: Date.now(), lastSet: id, ...(i.done >= i.sets && { pick: then ? { date: today, ex: then.ex } : null }) });
+    ringAfter(session().upcoming || session().current ? REST : 0); // nothing left to do: nothing to ring for
     const rec = recordsToday().includes(ex) && !had.includes(ex);
     if (l && s.exercises[ex].club && l.done < 100 && v.kg >= 100) moment('100 кг', `Клубт орлоо. ${what}`, { quick: false });
     else if (l && l.done < l.goal && v.kg >= l.goal) moment('Зорилтдоо хүрлээ', what);
@@ -874,8 +880,8 @@ const acts = {
     if (what === 'del') toast(`${s.exercises[l0[i].ex]?.name || 'Дасгал'} хасагдлаа.`, () => savePlan(p => { p.sessions[k] = l0; }));
   },
   sleep(v) { write([{ kind: 'day', id: `${today}:sleep`, value: +v }], 'Нойрыг хадгаллаа.', () => write([{ kind: 'day', id: `${today}:sleep`, value: null }])); },
-  undo() { const x = s.sets.find(v => v.id === ui.lastSet); keep({ rest: null, lastSet: null, ...(x && { pick: { date: today, ex: x.ex } }) }); if (x) { write([{ kind: 'set', id: x.id, value: null }], 'Сүүлийн сетийг буцаалаа.'); (drafts[`log:${x.ex}`] ||= {}); Object.assign(drafts[`log:${x.ex}`], { kg: n2(x.kg), reps: String(x.reps), rir: x.rir }); render(); } },
-  restoff() { keep({ rest: null }); render(); },
+  undo() { const x = s.sets.find(v => v.id === ui.lastSet); ringAfter(0); keep({ rest: null, lastSet: null, ...(x && { pick: { date: today, ex: x.ex } }) }); if (x) { write([{ kind: 'set', id: x.id, value: null }], 'Сүүлийн сетийг буцаалаа.'); (drafts[`log:${x.ex}`] ||= {}); Object.assign(drafts[`log:${x.ex}`], { kg: n2(x.kg), reps: String(x.reps), rir: x.rir }); render(); } },
+  restoff() { ringAfter(0); keep({ rest: null }); render(); },
   delset(id) { const { id: _id, ...value } = s.sets.find(x => x.id === id); back(); write([{ kind: 'set', id, value: null }], 'Сетийг устгалаа.', () => write([{ kind: 'set', id, value }])); },
   delcardio(id) { const { id: _id, ...value } = s.cardio.find(x => x.id === id); back(); write([{ kind: 'cardio', id, value: null }], 'Кардиог устгалаа.', () => write([{ kind: 'cardio', id, value }])); },
   goaloff(id) { delete drafts[`goal:${id}`]; write([{ kind: 'goal', id, value: null }], 'Зорилтыг апп сонголоо.'); },

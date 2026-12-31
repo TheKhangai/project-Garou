@@ -26,12 +26,12 @@ export async function encrypt(text, { p256dh, auth }) {
 }
 
 // -> the push service's HTTP status; 404 and 410 mean the phone turned it off
-export async function send(sub, message, vapid) {
+export async function send(sub, message, vapid, { ttl = 7200, urgency = 'normal' } = {}) { // two hours late is no use
   const { kty, crv, x, y, d } = JSON.parse(vapid), part = o => b64(enc.encode(JSON.stringify(o)));
   const key = await crypto.subtle.importKey('jwk', { kty, crv, x, y, d }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
   const claim = `${part({ typ: 'JWT', alg: 'ES256' })}.${part({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: 'https://thekhangai.github.io/project-Garou/' })}`;
   const sig = b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, enc.encode(claim)));
   const res = await fetch(sub.endpoint, { method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(10000), body: await encrypt(JSON.stringify(message), sub.keys),
-    headers: { authorization: `vapid t=${claim}.${sig}, k=${b64(join([4], bytes(x), bytes(y)))}`, 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '7200', urgency: 'normal' } }); // two hours late is no use
+    headers: { authorization: `vapid t=${claim}.${sig}, k=${b64(join([4], bytes(x), bytes(y)))}`, 'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: String(ttl), urgency } });
   return res.status;
 }
