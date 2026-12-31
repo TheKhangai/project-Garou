@@ -63,7 +63,8 @@ async function sync(request, db) {
   if (good.length) {
     await room(db, u.id, good.length);
     const { json, statements } = writes(db, u.id, good);
-    batch.push(...statements, db.prepare(`SELECT c.key i, r.kind, r.id, r.value, r.at, r.hand FROM json_each(?2) c JOIN records r ON r.user_id = ?1 AND r.kind = c.value->>'kind' AND r.id = c.value->>'id'`).bind(u.id, json));
+    // CROSS JOIN fixes the order: a plain JOIN read every record once per change and used up the free 5 million rows a day
+    batch.push(...statements, db.prepare(`SELECT c.key i, r.kind, r.id, r.value, r.at, r.hand FROM json_each(?2) c CROSS JOIN records r ON r.user_id = ?1 AND r.kind = c.value->>'kind' AND r.id = c.value->>'id'`).bind(u.id, json));
   }
   if (Number.isInteger(b.offset) && b.offset >= -720 && b.offset <= 840 && b.offset !== u.tz) batch.push(db.prepare('UPDATE users SET tz = ? WHERE id = ?').bind(b.offset, u.id));
   batch.push(db.prepare('SELECT kind, id, value, at, hand, seq FROM records WHERE user_id = ? AND seq > ? ORDER BY seq LIMIT ?').bind(u.id, b.since, PAGE + 1),
@@ -166,6 +167,7 @@ export default {
       if (!Object.hasOwn(ROUTES, route)) throw new HttpError(404, 'Ийм хаяг алга.');
       return Response.json(await ROUTES[route](request, env.DB, env.AI), { headers });
     } catch (e) {
+      if (/daily|quota|exceeded.*limit|limit.*exceeded/i.test(e.message) && !(e instanceof HttpError)) e = new HttpError(503, 'Серверийн өнөөдрийн үнэгүй эрх дууссан. Өглөө 8 цагаас хойш өөрөө ажиллана. Дата чинь утсанд хэвээрээ байгаа.'); // D1 free plan, resets at 00:00 UTC
       if (!(e instanceof HttpError)) console.error(ROUTES[route]?.name, e.name); // no message: it can quote the user's data
       return Response.json({ error: e instanceof HttpError ? e.message : 'Сервер дээр алдаа гарлаа. Дараа дахин оролдоно уу.' }, { status: e.status || 500, headers });
     }
