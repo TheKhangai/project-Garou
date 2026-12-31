@@ -26,7 +26,8 @@ Install on an iPhone: open the HTTPS address in Safari, Share, Add to Home Scree
 - **Sets per muscle**: direct set 1, indirect 0.5, only sets with RIR 4 or less (Pelland et al. 2026).
 - **1RM**: from the reps-to-%1RM curves of the Nuzzo et al. meta-regression, separate for presses, leg press and the rest, with reps in reserve added to reps.
 - **Rank**: strength (50%) is the percentile of 1RM / bodyweight^(2/3) among drug-tested raw lifters in OpenPowerlifting; muscle (25%) is the gain since the start; steadiness (25%) is sessions and food logs over eight weeks. The cut points and weights are our own.
-- **Own rules, not from a study**: activity part of the starting guess, exercise-to-muscle table, 7 h sleep line, 5000 step line, 2.5% load step.
+- **A whole day** (red in the calendar, red wolf): 80% of the session's sets or a planned rest day, 90% of the protein target, and a weigh-in.
+- **Own rules, not from a study**: the three daily goals, activity part of the starting guess, exercise-to-muscle table, 7 h sleep line, 5000 step line, 2.5% load step.
 
 ## Pictures
 `art/` and the icon are other artists' work, chosen by the owner for a personal copy (`art/alpha.webp`: © Wizards of the Coast). Replace them before any public release.

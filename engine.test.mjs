@@ -352,3 +352,15 @@ test('notifications: the next look is at the user\'s own clock', () => {
   assert.equal(next('2027-01-01T12:30:00Z', 480), '2027-01-02T00:00:00.000Z');
   assert.equal(next('2027-01-01T03:00:00Z', -300), '2027-01-01T13:00:00.000Z');
 });
+
+test('three goals of a day: planned rest counts, half a session does not, a swapped session is measured by its own size', () => {
+  const plan = { days: { 1: 'push' }, sessions: { push: [{ ex: 'bench', sets: 3 }, { ex: 'fly', sets: 2 }], pull: [{ ex: 'curl', sets: 1 }, { ex: 'squat', sets: 1 }] } }, mon = '2026-12-28', sun = '2026-12-27';
+  const g = (date, exs, d = { kg: 70, protein: 100 }) => E.dayGoals({ days: { [date]: d }, sets: exs.map(ex => ({ date, ex })), profile: { plan } }, date, 110);
+  assert.equal(g(sun, []).all, true); assert.equal(g(sun, []).rest, true);
+  assert.equal(g(mon, []).train, 0); assert.equal(g(mon, ['bench', 'fly']).train, 0.5); assert.equal(g(mon, ['bench', 'bench', 'fly', 'fly']).all, true);
+  assert.equal(g(mon, ['curl', 'squat']).all, true); assert.equal(g(mon, ['curl']).train, 0.25);
+  const two = { days: { 1: 'upper' }, sessions: { push: [{ ex: 'bench', sets: 1 }, { ex: 'fly', sets: 1 }], upper: [{ ex: 'bench', sets: 1 }, { ex: 'fly', sets: 1 }, { ex: 'curl', sets: 1 }] } }, did = d => ['bench', 'fly'].map(ex => ({ ex, date: d }));
+  assert.equal(E.sessionOf(two, did(mon)), 'upper'); assert.equal(E.sessionOf(two, did(sun)), 'push');
+  assert.equal(g(sun, [], { protein: 200 }).all, false); assert.equal(g(sun, [], { kg: 70, protein: 98 }).all, false);
+  assert.equal(E.dayGoals({ days: {}, sets: [], profile: { plan } }, sun, undefined).protein, 0); // no weight yet, so no target
+});

@@ -800,6 +800,18 @@ export function widget(state, today) {
   };
 }
 
+// Which planned session these sets were: the one sharing the most exercises, at least two. A tie (Upper holds all of Push) goes to what was planned that day. null if none.
+export function sessionOf(plan, sets) {
+  const ids = new Set(sets.map(x => x.ex)), planned = sets.length && plan.days[weekday(sets[0].date)], [best] = Object.entries(plan.sessions).map(([k, l]) => [k, l.filter(i => ids.has(i.ex)).length]).sort((x, y) => y[1] - x[1] || (y[0] === planned) - (x[0] === planned));
+  return best?.[1] >= 2 ? best[0] : null;
+}
+// The day's three goals, each 0 to 1: training (80% of the session's sets; a planned rest day counts), protein (90% of the target), weighed. The lines are our own.
+export function dayGoals({ days, sets, profile }, date, protein) {
+  const plan = profile.plan || DEFAULT_PLAN, mine = sets.filter(x => x.date === date), planned = plan.days[weekday(date)], k = mine.length && sessionOf(plan, mine) || planned, need = (plan.sessions[k] || []).reduce((n, i) => n + i.sets, 0) * 0.8;
+  const d = days[date] || {}, part = x => Math.min(1, x), out = { train: need ? part(mine.length / need) : 1, protein: protein ? part((d.protein || 0) / (protein * 0.9)) : 0, weight: Number.isFinite(d.kg) ? 1 : 0, rest: !planned && !mine.length };
+  return { ...out, all: out.train === 1 && out.protein === 1 && out.weight === 1 };
+}
+
 // ---------- notifications: only what still can be acted on, and nothing on a good day ----------
 export const NOTICE_HOURS = [8, 14, 17, 20];
 export function nextNotice(now, tz) { // ms of the next look, at the user's own clock

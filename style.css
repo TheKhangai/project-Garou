@@ -285,3 +285,27 @@ a.main { text-decoration: none; } .main + .btn { margin-top: 12px; } .proof td +
 .ranks { list-style: none; padding: 0; margin: 18px 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; } .ranks li { min-width: 0; } .ranks p { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 7px; font-size: 15px; } .ranks span { color: var(--c); font-weight: 650; } .ranks small { display: block; margin-top: 5px; font-size: 13px; }
 .finding .sure { display: flex; gap: 8px; margin-top: 8px; font-size: 14px; line-height: 1.4; } .finding .sure svg { width: 16px; height: 12px; margin-top: 4px; stroke: none; fill: #4a4b4e; } .sure b { color: var(--ink); font-weight: 600; } .sure.s0 rect:first-child, .sure.s1 rect:not(:last-child), .sure.s2 rect { fill: var(--ink); }
 .slot em { grid-column: 1 / -1; font-style: normal; font-size: 13px; color: var(--c, var(--ink2)); margin-top: 2px; } .row .effort { font-size: 13px; color: var(--ink3); }
+
+/* the day's three goals */
+.ring { width: 100%; fill: none; } .ring circle { fill: none; stroke-width: 9; } .ring .track { stroke: color-mix(in oklab, var(--c, var(--ink)) 20%, #151618); } .ring .fill { stroke: var(--c, var(--ink)); stroke-linecap: round; }
+button .ring { width: 76px; height: 76px; } .ring .tick { stroke: var(--ink); stroke-width: 8; }
+#view .goals ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); } #view .goals li { margin: 0; }
+.goal-ring { display: grid; justify-items: center; gap: 2px; width: 100%; } .goal-ring b { margin-top: 8px; font-weight: 600; } .goal-ring small { font-size: 14px; white-space: nowrap; }
+.goals.all { background: linear-gradient(#3a1210, #160807); }
+
+/* one lift at a time: nothing else on the screen */
+.locked { --nav: 0px; } .locked #nav { display: none; }
+.nth { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 14px 0 4px; color: var(--ink2); } .nth b { color: var(--ink); font-size: 20px; } .nth .chips { margin-left: auto; }
+.breath { text-align: center; display: grid; justify-items: center; } .dial { position: relative; width: min(74vw, 300px); margin: 12px 0 28px; } .dial .ring circle { stroke-width: 5; } .dial p { position: absolute; inset: 0; display: grid; place-content: center; }
+.dial b { font-size: 92px; line-height: 1; font-variant-numeric: tabular-nums; } .breath h2 { margin-top: 4px; } .coming b { display: block; font-size: 52px; line-height: 1.1; } .locked .dock .link { justify-self: center; }
+
+/* calendar */
+.month { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; text-align: center; margin-bottom: 8px; } .month h2 { font-size: 19px; } .month svg { width: 22px; height: 22px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); row-gap: 4px; text-align: center; margin: 0 -8px; } .cal > span { font-size: 13px; color: var(--ink2); padding-bottom: 4px; }
+.cell { display: grid; justify-items: center; align-content: start; gap: 3px; min-width: 0; min-height: 58px; padding: 3px 0; border-radius: 14px; } .cell[aria-pressed=true] { background: #26282c; }
+.cell i, .cal-key i { font-style: normal; border-radius: 50%; display: grid; place-items: center; } .cell i { width: 34px; height: 34px; font-size: 16px; font-variant-numeric: tabular-nums; color: var(--ink2); } .cell small { font-size: 11px; line-height: 1.1; color: var(--ink2); }
+.cell.plan i, .cal-key .plan { box-shadow: inset 0 0 0 1.5px #55575b; } .cell.did i, .cal-key .did { background: var(--ink); color: #0a0a0a; font-weight: 650; } .cell.whole i, .cal-key .whole { background: #b3261f; color: #fff; font-weight: 650; }
+.cell[aria-current] i { box-shadow: inset 0 0 0 2px var(--blood); } .cell[aria-current]:not(.did):not(.whole) i { color: var(--ink); }
+.cal-key { justify-content: center; } .cal-key i { width: 12px; height: 12px; border: 0; }
+.done-ex p { display: flex; justify-content: space-between; gap: 12px; } .done-ex p small { white-space: nowrap; } .done-ex .up { color: #45b58d; }
+#nav { grid-template-columns: repeat(5, auto); } #nav button { font-size: 11.500px; letter-spacing: -.02em; }
