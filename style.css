@@ -272,6 +272,7 @@ a.main { text-decoration: none; } .main + .btn { margin-top: 12px; } .proof td +
 /* cards and small charts */
 .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } section.bare { padding: 0; background: none; box-shadow: none; border: 0; }
 .card { display: grid; gap: 10px; align-content: space-between; min-height: 148px; padding: 14px 14px 12px; border-radius: 22px; background: linear-gradient(#17181b, #0f1012); text-align: left; transition: transform .15s; } .card:active { transform: scale(.98); }
+.card.wide { grid-column: 1 / -1; min-height: 0; } .card.wide .trio { margin: 0; } .card.wide small { color: var(--ink2); font-size: 14px; } .how { display: grid; gap: 6px; margin: 16px 0 12px; padding: 0; list-style: none; }
 .card > b { color: var(--c); font-size: 15px; } .card .v { color: var(--ink2); font-size: 14px; white-space: nowrap; } .card .num { font-size: 27px; line-height: 1; color: var(--ink); } .card .none { color: var(--ink3); font-size: 14px; }
 .spark { width: 100%; height: auto; overflow: visible; } .spark path { fill: none; stroke: var(--c, var(--ink)); stroke-width: 2.2; stroke-linecap: round; } .spark .under { fill: var(--c, var(--ink)); opacity: .14; stroke: none; } .spark circle { fill: var(--c, var(--ink)); }
 .spark rect { fill: var(--c, #b9bab8); opacity: .34; } .spark rect.met { opacity: 1; } .review .spark { width: 84px; flex: none; align-self: center; } .review li i { display: block; }

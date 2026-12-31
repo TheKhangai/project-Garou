@@ -77,6 +77,8 @@ export const SOURCES = {
   steps: ['Paluch et al. 2022, Lancet Public Health', '15 судалгаа. Алхам олон байх тусам нас баралтын эрсдэл буурдаг.', 'https://doi.org/10.1016/S2468-2667(21)00302-9'],
   spot: ['Ramirez-Campillo et al. 2022, Human Movement', '13 судалгаа, 1158 хүн. Нэг хэсгийг дасгалжуулах нь тэр хэсгийн өөхийг тусгайлан хайлуулаагүй.', 'https://doi.org/10.5114/hm.2022.110373'],
   spot2: ['Brobakken et al. 2023, Physiol Rep', '16 хүний RCT. Хэвлийн удаан хугацааны дасгал их биеийн өөхийг илүү бууруулсан гэсэн эсрэг дүн. Давтагдаагүй.', 'https://doi.org/10.14814/phy2.15853'],
+  girth: ['Gentil et al. 2020, J Clin Transl Res', '67 залуу эрэгтэй, 10–12 долоо хоног. Гараа атируулж хэмжсэн тойрог ч, ultrasound ч булчингийн өсөлтийг илрүүлсэн, хэмжээ нь яг ижил биш.', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC7787222/'],
+  tape: ['Barrios et al. 2016, BMC Med Res Methodol', '41 хүн өөрийгөө туузаар хэмжсэн. Давтан хэмжихэд 0.2–1.9 см зөрсөн (бүсэлхий, ташаа, хүзүү).', 'https://doi.org/10.1186/s12874-016-0150-2'],
   bia: ['Siedler et al. 2023, Br J Nutr', '15 жин. Өөхний хувийн өөрчлөлтийг хэмжихэд нэг хүн дээр 1.7–2.6 хувийн алдаатай.', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10404482/'],
   rfm: ['Woolcott & Bergman 2018, Sci Rep', 'Өндөр, бүсэлхийгээр өөхний хувь тооцох RFM томьёо (DXA-тай тулгасан).', 'https://doi.org/10.1038/s41598-018-29362-1'],
   reps: ['Nuzzo et al. 2024, Sports Med', '269 судалгаа, 7289 хүн. Хувь тус бүрд хэдэн давталт хийж чаддагийг тогтоосон. 1RM-ийн тооцоо үүн дээр суурилсан.', 'https://doi.org/10.1007/s40279-023-01937-7'],
@@ -486,6 +488,16 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
       'Хэвлийн дасгал булчинг нь өсгөнө. Өөх нь голдуу нийт илчлэгийн дутагдлаар багасдаг.', ['spot', 'spot2']);
   }
 
+  out.size = sizes(days, today);
+  const grown = Object.entries(out.size).filter(([, x]) => x.change !== null);
+  if (grown.length) {
+    const up = grown.filter(([k, x]) => x.change >= GIRTH[k][1]), down = grown.filter(([k, x]) => x.change <= -GIRTH[k][1]), names = l => l.map(([k]) => GIRTH[k][0]).join(', '), w = sinceFirst(series(days, 'waist', addDays(today, -180), today)), fatter = w !== null && w >= 1.5;
+    add('size', down.length && !up.length && profile.mode !== 'cut' ? 'warn' : up.length ? fatter ? 'warn' : 'good' : 'info',
+      up.length ? `${names(up)} томорсон${fatter ? ', бүсэлхий ч бас' : ''}` : down.length ? `${names(down)} багассан` : 'Тойргийн өөрчлөлт хэмжилтийн алдаанаас бага',
+      `${grown.map(([k, x]) => `${GIRTH[k][0]} ${fmt(x.change, 1, true)} см (${x.span} хоногт)`).join(', ')}.${w === null ? '' : ` Бүсэлхий ${fmt(w, 1, true)} см.`}`,
+      up.length ? fatter ? 'Нэмсэн жингийн нэг хэсэг өөх байна. Илчлэгийн зорилтоосоо бүү хэтэр.' : w === null ? 'Бүсэлхийгээ бас хэмж: тэр нь нэмэгдээгүй бол томорсон хэсэг нь голдуу булчин.' : 'Бүсэлхий бараг нэмэгдээгүй тул голдуу булчин. Хэвээр нь үргэлжлүүл.' : down.length ? profile.mode === 'cut' ? 'Өөх буурахад тойрог ч багасна. Хүч чинь буураагүй бол булчин хэвээрээ.' : 'Дараагийн удаа яг ижил газар, ижил цагт дахин хэмж. Дахиад бага гарвал илчлэг, уургаа шалга.' : 'Сарын дараа яг ижил газар дахин хэмж. Тэр хүртэл хүчний өсөлтөө хар.', ['girth', 'tape']);
+  }
+
   out.lifts = lifts({ sets, exercises, profile, goals }, out, today);
   out.rank = rank({ days, sets, profile, exercises }, out, today);
 
@@ -512,6 +524,11 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
   return out;
 }
 
+// Tape around the muscles, once a month. The second value is the smallest change in cm that counts: our own cautious choice, as nobody measured the error of taping one's own arm, chest or thigh.
+export const GIRTH = { arm: ['Гар', 0.7], chest: ['Цээж', 1.5], thigh: ['Гуя', 1] };
+const sinceFirst = p => p.length > 1 && p.at(-1)[0] - p[0][0] >= 21 ? p.at(-1)[1] - p[0][1] : null;
+const sizes = (days, today) => Object.fromEntries(Object.keys(GIRTH).map(k => [k, series(days, k, addDays(today, -180), today)]).filter(([, p]) => p.length).map(([k, p]) => [k, { now: p.at(-1)[1], change: sinceFirst(p), span: p.at(-1)[0] - p[0][0], n: p.length }]));
+
 // How far each finding can be trusted, from the amount of the lifter's own data behind it. 0 = early sign, 1 = fair, 2 = firm. `basis` says on what, `next` what makes it firmer.
 // The steps are our own choice. For calories they follow the filter's error, which on simulated people was about 190 kcal after 2 weeks, 140 after 4 and 90 after 8.
 function confidence(a, n) {
@@ -528,6 +545,7 @@ function confidence(a, n) {
     progress: () => ({ level: mid >= 10 ? 2 : mid >= 6 ? 1 : 0, basis: `Дасгал бүрийг ${mid} орчим удаа хийсэн`, next: mid >= 10 ? '' : `${mid >= 6 ? 10 : 6} удаа болоход батжина` }),
     body: () => ({ level: Math.abs(a.comp.lean) > a.comp.error ? 1 : 0, basis: 'Жингийн өөхний хэмжилт усаар хэлбэлздэг', next: '' }),
     waist: () => { const k = n.waist?.n || 0; return { level: k >= 6 && n.waist.span >= 35 ? 2 : k >= 4 && n.waist.span >= 21 ? 1 : 0, basis: `Бүсэлхийг 8 долоо хоногт ${k} удаа хэмжсэн`, next: k >= 6 && n.waist.span >= 35 ? '' : 'Долоо хоног бүр хэмжихэд батжина' }; },
+    size: () => { const k = Math.max(...Object.values(a.size).filter(x => x.change !== null).map(x => x.n)); return { level: k >= 3 ? 1 : 0, basis: `Туузаар ${k} удаа хэмжсэн, нэг удаагийн алдаа нь см орчим`, next: k >= 3 ? '' : '3 дахь хэмжилтээр батжина' }; },
     attend: () => ({ level: 2, basis: 'Бүртгэсэн дасгалыг тоолсон', next: '' }),
   };
   for (const f of a.findings) if (f.src.length && rules[f.area]) f.sure = rules[f.area](f);
@@ -788,7 +806,7 @@ export function fmt(x, digits = 0, sign = false) {
 }
 
 // ---------- import ----------
-export const LIMITS = { kg: [25, 300], fat: [3, 70], waist: [40, 200], kcal: [0, 12000], protein: [0, 600], carbs: [0, 1500], oil: [0, 500], steps: [0, 100000], sleep: [0.5, 20] };
+export const LIMITS = { kg: [25, 300], fat: [3, 70], waist: [40, 200], arm: [15, 70], chest: [50, 200], thigh: [25, 110], kcal: [0, 12000], protein: [0, 600], carbs: [0, 1500], oil: [0, 500], steps: [0, 100000], sleep: [0.5, 20] };
 const SECTION = { weight: 'kg', fat: 'fat', waist: 'waist', kcal: 'kcal', protein: 'protein', carbs: 'carbs', oil: 'oil', steps: 'steps', sleep: 'sleep' };
 export const SUMMED = new Set(['kcal', 'protein', 'carbs', 'oil', 'steps']);
 

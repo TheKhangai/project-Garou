@@ -310,3 +310,12 @@ test('RIR plan: heavy free lifts keep one, small ones end at failure, and the ta
   const t = (rir, reps) => E.nextTarget([{ ex: 'bench', date: '2026-12-28', kg: 80, reps, rir }], 'bench', X.bench, '2026-12-31');
   assert.deepEqual([t(0, 6).reps, t(0, 6).rir], [6, 1]); assert.equal(t(1, 5).reps, t(0, 6).reps); // the same strength gives the same target
 });
+
+test('tape: a growing arm with a still waist is muscle, a change inside the tape error is not claimed', () => {
+  const today = '2026-12-31', at = (first, last, mode = 'gain') => { const p = person(); p.profile = { ...profile, mode }; Object.assign(p.days[E.addDays(today, -56)], first); Object.assign(p.days[today], last); return E.analyse(p, today).findings.find(f => f.area === 'size'); };
+  assert.equal(at({ arm: 33, waist: 74 }, { arm: 34, waist: 74.5 }).level, 'good');
+  assert.equal(at({ arm: 33, waist: 74 }, { arm: 34, waist: 77 }).level, 'warn');
+  assert.equal(at({ arm: 33 }, { arm: 33.4 }).level, 'info');
+  assert.equal(at({ thigh: 55 }, { thigh: 53 }).level, 'warn'); assert.equal(at({ thigh: 55 }, { thigh: 53 }, 'cut').level, 'info');
+  assert.equal(at({}, { arm: 33 }), undefined);
+});

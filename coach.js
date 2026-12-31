@@ -30,7 +30,7 @@ export function facts(state, today) {
     computed: a.empty ? 'no body weight logged yet' : {
       weightKg: r(a.kg), pacePctPerWeek: r(a.pace, 2), paceStandardError: r(a.paceSe, 2), expenditureKcal: r(a.tdee, 0), expenditureStandardError: r(a.tdeeSe, 0), expenditureFromOwnData: a.measured,
       averageIntakeKcal: r(a.kcal, 0), targetKcal: r(a.targetKcal, 0), averageProteinG: r(a.protein, 0), averageCarbsG: r(a.carbs, 0), averageFatG: r(a.oil, 0), dailyFoodTargetG: { protein: r(a.macro.protein, 0), carbs: r(a.macro.carbs, 0), fat: r(a.macro.oil, 0) }, proteinTargetG: a.proteinTarget.map(x => r(x, 0)), averageSleepH: r(a.sleep), averageSteps: r(a.steps, 0), averageRir: r(a.rir),
-      bodyFatPct: r(a.fatPct), bodyFatSource: a.fatFrom, compositionChange: a.comp && { leanKg: r(a.comp.lean), fatKg: r(a.comp.fat), errorKg: r(a.comp.error), days: a.comp.span }, waistCm: r(a.waist), waistChange4wkCm: r(a.waistChange),
+      bodyFatPct: r(a.fatPct), bodyFatSource: a.fatFrom, compositionChange: a.comp && { leanKg: r(a.comp.lean), fatKg: r(a.comp.fat), errorKg: r(a.comp.error), days: a.comp.span }, waistCm: r(a.waist), waistChange4wkCm: r(a.waistChange), tapeCm: Object.fromEntries(Object.entries(a.size).map(([k, x]) => [k, { now: r(x.now), change: r(x.change), days: x.span }])),
       daysToGoalOnCurrentIntake: a.habit ? a.habit.reach ?? 'not within a year' : null, daysToGoalOnTarget: a.plan.reach,
       weeklySetsPerMuscle: a.weekly && Object.fromEntries(Object.entries(a.weekly).map(([m, v]) => [m, r(v)])),
       rank: a.rank.total && { total: a.rank.total.name, strength: a.rank.strength?.name, muscle: a.rank.muscle?.name, steadiness: a.rank.steady?.name },
