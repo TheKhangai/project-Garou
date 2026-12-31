@@ -162,3 +162,5 @@ code { font-size: 14px; overflow-wrap: anywhere; color: var(--ink2); } pre { mar
 
 .from-server { margin: 1.5rem 0; }
 .from-server form { margin-top: 1rem; }
+#view > ol { margin: 1.75rem 0 1rem; padding-left: 1.4rem; }
+#view > ol li { margin-bottom: .6rem; }
