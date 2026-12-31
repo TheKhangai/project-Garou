@@ -1,0 +1,10 @@
+{
+  "name": "garou",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  // database_id: printed by `npx wrangler d1 create garou`
+  "d1_databases": [{ "binding": "DB", "database_name": "garou", "database_id": "7f66e768-f75a-4162-bde4-f40fbd51a8f1" }]
+}

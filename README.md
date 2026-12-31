@@ -1,21 +1,26 @@
 # project-Garou
 
-Personal muscle, food and weight tracker. A static PWA: no server, no build step, no dependencies. Data stays in the phone's `localStorage`.
+Personal muscle, food, weight and strength tracker for iPhone, installed from the browser. No build step and no runtime dependencies. Everything works on the phone alone; an optional free Cloudflare Worker adds sync, automatic Apple Health import and the lock screen widget. How the parts fit together is in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 - `engine.js`: all calculations, exercise list and study list (pure, tested)
-- `app.js`, `style.css`, `index.html`: interface
+- `records.js`, `store.js`: what a valid record is, storage on the phone, sync and backup
+- `coach.js`: the AI coach (Gemini, with your own key); it explains the engine's numbers and never replaces them
+- `ui.js`, `style.css`, `index.html`: interface
+- `server/`: the Worker, [how to deploy it](server/README.md)
+- `widget/garou.js`: the Scriptable widget
 - `sw.js`: offline use
 
 ```bash
-node --test                    # engine tests
+node --test                    # all tests, the Worker's too (downloads wrangler on the first run)
 python3 -m http.server 8765    # http://localhost:8765
 ```
 
-Installing on an iPhone needs an HTTPS address: open it in Safari, Share, Add to Home Screen.
+Install on an iPhone: open the HTTPS address in Safari, Share, Add to Home Screen.
 
 ## How the numbers are made
 - **Expenditure**: average logged intake minus the energy in the 28-day weight trend, blended with the Mifflin formula by how certain each is. Constant logging errors cancel out, because the target uses the same log.
 - **Energy per kg of weight change**: Forbes/Hall partition from current fat mass (9441 kcal/kg fat, 1816 kcal/kg lean).
 - **Sets per muscle**: direct set 1, indirect 0.5, only sets with RIR 4 or less (Pelland et al. 2026).
-- **1RM**: Epley, with reps in reserve added to reps.
+- **1RM**: from the reps-to-%1RM curves of the Nuzzo et al. meta-regression, separate for presses, leg press and the rest, with reps in reserve added to reps.
+- **Rank**: strength (50%) is the percentile of 1RM / bodyweight^(2/3) among drug-tested raw lifters in OpenPowerlifting; muscle (25%) is the gain since the start; steadiness (25%) is sessions and food logs over eight weeks. The cut points and weights are our own.
 - **Own rules, not from a study**: activity part of the starting guess, exercise-to-muscle table, 7 h sleep line, 5000 step line, 2.5% load step.

@@ -1,11 +1,27 @@
-// Network first, cache when offline: updates arrive by themselves and the app still opens in the gym.
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'engine.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
-self.addEventListener('install', e => e.waitUntil(caches.open('garou').then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// Network first, so updates arrive by themselves. After 2 s without an answer the cached copy opens instead (weak signal in the gym).
+const CACHE = 'garou-v2', WAIT = 2000;
+const FILES = ['./', 'index.html', 'style.css', 'ui.js', 'engine.js', 'records.js', 'store.js', 'coach.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'moon.webp', 'chevron.svg', 'fonts/fira-xcond-800.woff2'];
+let slowUntil = 0; // once one file was too slow, the next ones do not wait 2 s each
+
+self.addEventListener('install', e => e.waitUntil(caches.open(CACHE)
+  .then(c => Promise.allSettled(FILES.map(f => c.add(new Request(f, { cache: 'reload' }))))).then(() => self.skipWaiting())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys()
+  .then(keys => Promise.all(keys.filter(k => k.startsWith('garou') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
-  e.respondWith(fetch(e.request).then(r => {
-    if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open('garou').then(c => c.put(e.request, copy))); }
+  const cached = caches.open(CACHE).then(c => c.match(e.request, { ignoreSearch: true }));
+  const network = fetch(e.request).then(async r => {
+    if (r.ok) { const copy = r.clone(); await caches.open(CACHE).then(c => c.put(e.request, copy)).catch(() => {}); }
     return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+  });
+  e.waitUntil(network.catch(() => {}));
+  e.respondWith((async () => {
+    const copy = await cached;
+    if (!copy) return network;
+    const late = new Promise(done => setTimeout(done, Date.now() < slowUntil ? 0 : WAIT, null));
+    const r = await Promise.race([network.catch(() => null), late]);
+    if (!r) slowUntil = Date.now() + 10000;
+    return r?.ok ? r : copy;
+  })());
 });

@@ -1,0 +1,619 @@
+import * as E from './engine.js';
+import * as S from './store.js';
+import * as C from './coach.js';
+const { fmt, isoDate, addDays, dayNum, MUSCLES, SOURCES, SESSIONS } = E;
+
+// ---------- small tools ----------
+const $ = q => document.querySelector(q);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const n2 = x => String(Math.round(x * 100) / 100);                 // a weight as it was typed: 82.5, 11.25
+const kg1 = x => fmt(x, x < 50 ? 1 : 0).replace(/\.0$/, '');       // an estimate: no false precision
+const tens = x => Math.round(x / 10) * 10;
+const WD = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
+const weekday = d => (dayNum(d) + 4) % 7;
+const longDate = d => `${+d.slice(5, 7)}-р сарын ${+d.slice(8)}`;
+const when = d => d === today ? 'Өнөөдөр' : d === addDays(today, 1) ? 'Маргааш' : d === addDays(today, -1) ? 'Өчигдөр' : `${WD[weekday(d)]}, ${longDate(d)}`;
+const unit = ex => ex.bw ? 'кг нэмэлт' : ex.load === 'side' ? 'кг, нэг талдаа' : ex.load === 'hand' ? 'кг, нэг гартаа' : 'кг';
+const pad = n => String(n).padStart(2, '0');
+
+// Kept for this visit only: rest timer, chosen exercise, moved session.
+let ui = JSON.parse(sessionStorage.getItem('garou-ui') || '{}');
+const keep = o => { Object.assign(ui, o); sessionStorage.setItem('garou-ui', JSON.stringify(ui)); };
+
+let tab = 'today', seg = 'log', shade = 'rank', stack = [], chat = [], busy = false, keys = null, find = '';
+const scrolls = {}, drafts = {};  // drafts: what is typed but not saved, by form, so no redraw can lose it
+let s, a, plan, today, seen;
+
+function read() {
+  const now = isoDate(), st = S.getState();
+  if (st === seen && now === today) return;
+  seen = s = st; today = now;
+  a = s.profile ? E.analyse(s, today) : { empty: true, findings: [] };
+}
+const planOf = () => s.profile.plan || E.DEFAULT_PLAN;
+
+// ---------- drawing: patch the page in place, so focus, scroll and open sections survive ----------
+function morph(old, html) { const t = document.createElement('template'); t.innerHTML = html; kids(old, t.content); }
+function kids(a, b) {
+  let o = a.firstChild;
+  for (const n of [...b.childNodes]) {
+    const key = n.dataset?.key;
+    if (key) { let m = o; while (m && m.dataset?.key !== key) m = m.nextSibling; while (m && o !== m) { const x = o; o = o.nextSibling; x.remove(); } }
+    if (o && o.nodeName === n.nodeName && o.dataset?.key === key) { patch(o, n); o = o.nextSibling; }
+    else { a.insertBefore(n, o); }
+  }
+  while (o) { const x = o; o = o.nextSibling; x.remove(); }
+}
+function patch(o, n) {
+  if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+  const own = o.nodeName === 'DETAILS' ? 'open' : '';
+  for (const { name, value } of [...n.attributes]) if (name !== own && o.getAttribute(name) !== value) o.setAttribute(name, value);
+  for (const { name } of [...o.attributes]) if (name !== own && !n.hasAttribute(name)) o.removeAttribute(name);
+  kids(o, n);
+  if (o.nodeName === 'INPUT' && o.type !== 'file') { if (o.type === 'radio') o.checked = n.checked; else if (o.value !== n.value) o.value = n.value; }
+  if (o.nodeName === 'TEXTAREA' || o.nodeName === 'SELECT') { if (o.value !== n.value) o.value = n.value; }
+}
+
+// ---------- pieces ----------
+const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  today: '<path d="M19.5 14.6A8 8 0 1 1 10 4.3a6.4 6.4 0 0 0 9.500 10.300z"/>',
+  body: '<path d="M4 18.500 9 12l4 3 7-9"/><path d="M15.500 6H20v4.500"/>',
+  power: '<path d="M6.500 6.500v11M3.500 9v6M17.500 6.500v11M20.500 9v6M6.500 12h11"/>',
+  coach: '<path d="M4.500 5.500h15v10.500H11L6.500 19.500V16h-2z"/>',
+  book: '<path d="M6 4.500h12v15H6zM9.500 9h5M9.500 12.500h5"/>',
+  gear: '<path d="M4 7.500h9M17 7.500h3M4 16.500h3M11 16.500h9"/><circle cx="15" cy="7.500" r="2"/><circle cx="9" cy="16.500" r="2"/>',
+  close: '<path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/>', back: '<path d="m14.500 5.500-6.500 6.500 6.500 6.500"/>', go: '<path d="m9.500 6 6 6-6 6"/>',
+  up: '<path d="m6 14.500 6-6 6 6"/>', plus: '<path d="M12 5.500v13M5.500 12h13"/>', minus: '<path d="M5.500 12h13"/>', send: '<path d="M12 19V5.500M6 11l6-6 6 6"/>',
+};
+const btn = (act, text, o = {}) => `<button type="button" class="${o.cls || 'btn'}" data-a="${act}" ${o.v !== undefined ? `data-v="${esc(o.v)}"` : ''} ${o.label ? `aria-label="${esc(o.label)}"` : ''} ${o.more || ''}>${text}</button>`;
+const bar = (f, label, mark) => `<svg class="bar" role="img" aria-label="${esc(label)}"><rect class="track" width="100%" height="100%" rx="3"/><rect class="fill" width="${fmt(Math.min(1, Math.max(0, f)) * 100, 1)}%" height="100%" rx="3"/>${mark ? `<rect class="mark" x="${fmt(Math.min(99, mark * 100), 1)}%" width="2" height="100%"/>` : ''}</svg>`;
+const val = (form, name, saved) => drafts[form]?.[name] ?? (saved ?? '');
+const field = (form, name, label, saved, extra = 'inputmode="decimal"') => `<label class="field"><span>${label}</span><input name="${name}" value="${esc(val(form, name, saved))}" autocomplete="off" ${extra}></label>`;
+const select = (form, name, label, saved, options) => `<label class="field"><span>${label}</span><select name="${name}">${options.map(([v, t]) => `<option value="${esc(v)}" ${String(val(form, name, saved)) === String(v) ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+const choice = (form, name, label, saved, options) => `<fieldset class="choice"><legend>${label}</legend><div>${options.map(([v, t]) => `<label><input type="radio" name="${name}" value="${v}" ${String(val(form, name, saved)) === String(v) ? 'checked' : ''}><span>${t}</span></label>`).join('')}</div></fieldset>`;
+const form = (key, body, id = '') => `<form data-key="${esc(key)}" data-form="${esc(key)}" ${id ? `id="${id}"` : ''} novalidate>${body}</form>`;
+const steps = (name, step, label) => `<span class="steps">${btn('step', icon(I.minus), { cls: 'round', label: `${label} хасах`, more: `data-n="${name}" data-d="-1" data-s="${step}"` })}${btn('step', icon(I.plus), { cls: 'round', label: `${label} нэмэх`, more: `data-n="${name}" data-d="1" data-s="${step}"` })}</span>`;
+const row = (act, v, title, sub, end = '', key = '') => `<button type="button" class="row" data-a="${act}" data-v="${esc(v)}" ${key ? `data-key="${esc(key)}"` : ''}><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><em>${end}</em>${icon(I.go)}</button>`;
+
+// Moon: k = lit share of the disc. The terminator is half an ellipse with half-width |1-2k| of the radius.
+const lit = k => { const rx = fmt(Math.abs(1 - 2 * k) * 100, 2); return `M0-100A100 100 0 0 1 0 100A${rx} 100 0 0 ${k < 0.5 ? 0 : 1} 0-100Z`; };
+let moons = 0;
+function moon(k, { blood = false, label = '', cls = '' } = {}) {
+  const id = `mo${moons++}`, img = '<image href="moon.webp" x="-100" y="-100" width="200" height="200"/>';
+  const edge = k > 0 && k < 1 ? [3, 2, 1, 0, -1, -2, -3] : []; // the terminator is a dusk, not a cut
+  return `<svg class="moon ${cls} ${blood ? 'blood' : ''}" viewBox="-101 -101 202 202" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>
+  <circle r="99.500"/><g class="dark">${img}</g>${edge.map((e, i) => `<clipPath id="${id}${i}"><path d="${lit(Math.min(1, Math.max(0, k + e * 0.008)))}"/></clipPath><g clip-path="url(#${id}${i})" opacity="${i < 6 ? 0.3 : 1}">${img}</g>`).join('')}${k >= 1 ? img : ''}
+  ${blood ? `<clipPath id="${id}c"><circle r="100"/></clipPath><g clip-path="url(#${id}c)" class="tint"><circle class="umbra" r="150"/></g>` : ''}</svg>`;
+}
+
+const WORD = { good: 'Сайн', warn: 'Анхаар', bad: 'Зас', info: 'Мэдээлэл' };
+const MARK = { good: '<path d="m7 12.500 3.500 3.500L17 8.500"/>', warn: '<path d="M12 7v6.500M12 16.800v.2"/>', bad: '<path d="m8 8 8 8M16 8l-8 8"/>', info: '<path d="M12 11v6M12 7.500v.2"/>' };
+const finding = f => `<article class="finding ${f.level}"><i role="img" aria-label="${WORD[f.level]}">${icon(MARK[f.level])}</i><div><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p><p class="do">${esc(f.action)}</p>${f.src.length ? `<p class="cite">${f.src.map(i => `<a href="${esc(SOURCES[i][2])}" target="_blank" rel="noopener">${esc(SOURCES[i][0].split(',')[0])}</a>`).join('')}</p>` : ''}</div></article>`;
+
+// Line chart, x = day number. One lightness per role instead of hues: every chart here has one subject.
+const charts = {};
+const pts = (key, n) => Object.keys(s.days).filter(d => d > addDays(today, -n) && d <= today && Number.isFinite(s.days[d][key])).sort().map(d => [dayNum(d), s.days[d][key]]);
+const smooth = p => { let m; return p.map(([x, y], i) => [x, m = i ? m + 0.2 * (y - m) : y]); };
+const isoOf = x => new Date(x * 864e5).toISOString().slice(0, 10);
+function chart(id, series, { ref, band, digits = 1, u = '' } = {}) {
+  series = series.filter(l => l.pts.length);
+  const xs = series.flatMap(l => l.pts.map(p => p[0]));
+  if (new Set(xs).size < 2) return '<p class="dim">График хоёр өдрийн датанаас эхэлж гарна.</p>';
+  const ys = [...series.flatMap(l => l.pts.map(p => p[1])), ...(ref ? [ref[1]] : []), ...(band || []).flatMap(b => [b[1], b[2]])];
+  const W = 350, H = 196, L = Math.max(...ys) >= 1000 ? 42 : 36, R = 8, T = 10, B = 24, x0 = Math.min(...xs), x1 = Math.max(...xs), lo = Math.min(...ys), hi = Math.max(...ys);
+  const st = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find(v => (hi - lo) / v <= 4) || 10000;
+  const y0 = Math.floor(lo / st) * st, y1 = Math.max(y0 + st, Math.ceil(hi / st) * st);
+  const X = x => L + (x - x0) / (x1 - x0) * (W - L - R), Y = y => T + (y1 - y) / (y1 - y0) * (H - T - B);
+  const path = p => p.map((q, i) => `${i ? 'L' : 'M'}${X(q[0]).toFixed(1)} ${Y(q[1]).toFixed(1)}`).join('');
+  const short = x => isoOf(x).slice(5).replace('-', '/');
+  let g = '';
+  for (let y = y0; y <= y1 + st / 2; y += st) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(y)}" y2="${Y(y)}"/><text x="${L - 8}" y="${Y(y) + 4}" text-anchor="end">${fmt(y, st < 1 ? 1 : 0)}</text>`;
+  g += `<text x="${L}" y="${H - 5}">${short(x0)}</text><text x="${W - R}" y="${H - 5}" text-anchor="end">${short(x1)}</text>`;
+  const t = dayNum(today); if (X(t) > L + 60 && t < x1 - 7) g += `<line class="now" x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H - B}"/><text x="${X(t)}" y="${H - 5}" text-anchor="middle">өнөөдөр</text>`;
+  if (band) g += `<path class="band" d="${path(band.map(b => [b[0], b[1]]))}${path(band.map(b => [b[0], b[2]]).reverse()).replace('M', 'L')}Z"/>`;
+  if (ref) g += `<line class="ref" x1="${L}" x2="${W - R}" y1="${Y(ref[1])}" y2="${Y(ref[1])}"/>`;
+  for (const l of series) g += l.kind === 'dots' ? l.pts.map(p => `<circle class="dot" cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="2.500"/>`).join('')
+    : `<path class="line ${l.kind || ''}" d="${path(l.pts)}"/>${l.kind ? '' : `<circle class="end" cx="${X(l.pts.at(-1)[0])}" cy="${Y(l.pts.at(-1)[1])}" r="4"/>`}`;
+  charts[id] = { series, ref, X, W, digits, u };
+  const rows = [...new Set(xs)].sort((p, q) => q - p).slice(0, 40), at = (l, x) => l.pts.find(p => p[0] === x);
+  return `<figure class="chart ${series.length > 1 ? '' : 'one'}"><div class="key">${series.map(l => `<span><i class="${l.kind || 'solid'}"></i>${l.name}</span>`).join('')}${ref ? `<span><i class="refkey"></i>${ref[0]} ${fmt(ref[1], digits)}${u}</span>` : ''}</div>
+  <svg data-chart="${id}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${series.map(l => l.name).join(', ')}. Утгыг доорх хүснэгтээс уншина.">${g}<line class="cross" y1="${T}" y2="${H - B}"/></svg><div class="foot"><output>${id === 'kg' ? 'График дээр дарж утгыг хар' : ''}</output>
+  <details><summary>Хүснэгт</summary><table><tr><th>Огноо</th>${series.map(l => `<th>${l.name}</th>`).join('')}</tr>${rows.map(x => `<tr><td>${short(x)}</td>${series.map(l => `<td>${at(l, x) ? fmt(at(l, x)[1], digits) : ''}</td>`).join('')}</tr>`).join('')}</table></details></div></figure>`;
+}
+function probe(e) {
+  const svg = e.target.closest?.('svg[data-chart]'); if (!svg) return;
+  const c = charts[svg.dataset.chart], box = svg.getBoundingClientRect(), px = (e.clientX - box.left) / box.width * c.W;
+  const x = [...new Set(c.series.flatMap(l => l.pts.map(p => p[0])))].reduce((p, q) => Math.abs(c.X(q) - px) < Math.abs(c.X(p) - px) ? q : p);
+  const cross = svg.querySelector('.cross'); cross.setAttribute('x1', c.X(x)); cross.setAttribute('x2', c.X(x)); cross.classList.add('on');
+  svg.nextElementSibling.firstElementChild.textContent = c.series.map(l => { const p = l.pts.find(q => q[0] === x); return p && `${fmt(p[1], c.digits)}${c.u} ${l.name.toLowerCase()}`; }).filter(Boolean).join(', ') + `, ${longDate(isoOf(x))}`;
+}
+
+// ---------- words about numbers ----------
+const MODE = [['gain', 'Булчин нэмэх'], ['hold', 'Жин барих'], ['cut', 'Өөх хасах']];
+const span = (w, u) => u === 'w' ? Math.max(1, Math.round(w)) : Math.max(1, Math.round(w / 4.35));
+function etaText(e) {
+  if (!e) return 'Өсөлт хараахан хэмжигдээгүй тул хугацаа хэлэх эрт байна.';
+  if (e.far) return 'Хагас жилээс цаана, тийм холыг таамаглавал худлаа болно.';
+  const u = (e.latest ?? e.soonest) < 16 ? 'w' : 'm', from = span(e.soonest, u), to = e.latest !== null && span(e.latest, u), name = u === 'w' ? 'долоо хоног' : 'сар';
+  return to === false ? `${from} ${name}${u === 'w' ? 'оос' : 'аас'} эрт хүрэхгүй.` : `${from === to ? `Ойролцоогоор ${from}` : `${from}–${to}`} ${name}${u === 'w' ? 'ийн' : 'ын'} дараа хүрнэ.`;
+}
+function goalLine() {
+  const g = s.profile.goalKg;
+  if (s.profile.mode === 'hold') return `Жингээ ${n2(g)} кг орчимд барьж байна.`;
+  if (Math.abs(g - a.kg) < 0.3) return `Зорилтот ${n2(g)} кг-даа хүрчихсэн.`;
+  const at = n => `${addDays(today, n).slice(0, 4)} оны ${+addDays(today, n).slice(5, 7)}-р сард`;
+  const habit = a.habit && a.enough.intake ? a.habit.reach ? `Одоогийн хоолоороо ${n2(g)} кг-д ${at(a.habit.reach)} хүрнэ.` : `Одоогийн хоолоороо ${n2(g)} кг-д нэг жилийн дотор хүрэхгүй.` : '';
+  return `${habit} ${a.plan.reach ? `Өдөрт ${tens(a.targetKcal)} ккал барьвал ${n2(g)} кг-д ${at(a.plan.reach)} хүрэх тооцоотой.` : ''}`.trim();
+}
+const setText = x => `${n2(x.kg)} × ${x.reps}`;
+const chips = list => `<span class="chips">${list.map(x => btn('open', `${setText(x)}${x.rir ? `<small>RIR ${n2(x.rir)}</small>` : ''}`, { cls: 'chip', v: `set|${x.id}`, label: `${n2(x.kg)} кг, ${x.reps} давталт, засах` })).join('')}</span>`;
+const bestBefore = (id, d) => Math.max(0, ...E.strengthHistory(s.sets.filter(x => x.date < d), id, s.exercises, a.ctx).map(p => p[1]), s.profile.baseline?.[id] ? E.e1rm({ rir: 0, ...s.profile.baseline[id] }, s.exercises[id], a.ctx) : 0);
+function recordsToday() { // exercises whose estimated 1RM today beats everything before
+  if (a.empty) return [];
+  return [...new Set(s.sets.filter(x => x.date === today).map(x => x.ex))].filter(id => { const b = s.exercises[id] && bestBefore(id, today); return b > 0 && Math.max(0, ...s.sets.filter(x => x.date === today && x.ex === id && x.reps + x.rir <= E.MAX_REPS).map(x => E.e1rm(x, s.exercises[id], a.ctx))) > b + 0.05; });
+}
+
+// ---------- today ----------
+function session() {
+  const moved = ui.moved?.date === today && ui.moved.session, p = planOf();
+  const t = E.todayPlan(moved ? { ...s, profile: { ...s.profile, plan: { ...p, days: { ...p.days, [weekday(today)]: moved } } } } : s, today);
+  const mine = s.sets.filter(x => x.date === today), extra = [...new Set([...mine.map(x => x.ex), ...(ui.pick?.date === today ? [ui.pick.ex] : [])])].filter(id => s.exercises[id] && !t.items.some(i => i.ex === id));
+  const items = [...t.items, ...extra.map(ex => ({ ex, sets: 2, extra: true, name: s.exercises[ex].name, done: mine.filter(x => x.ex === ex).length, target: E.nextTarget(s.sets, ex, s.exercises[ex], today, s.profile.baseline?.[ex]) }))];
+  const picked = ui.pick?.date === today && items.find(i => i.ex === ui.pick.ex);
+  return { ...t, items, mine, current: picked || t.current && items.find(i => i.ex === t.current.ex) || null };
+}
+
+function logger(i) {
+  const ex = s.exercises[i.ex], mine = s.sets.filter(x => x.date === today && x.ex === i.ex), t = i.target, key = `log:${i.ex}`;
+  const base = mine.at(-1) || t || {}, k = val(key, 'kg', base.kg !== undefined ? n2(base.kg) : ex.bw ? '0' : ''), r = val(key, 'reps', base.reps), rir = val(key, 'rir', 0);
+  const last = t?.last?.length ? `${when(t.date)}: ${t.last.map(setText).join(', ')}` : t ? 'Эхний зорилтыг таны дээд сетээс авлаа' : `${ex.range[0]}–${ex.range[1]} давталт failure хүртэл хийх жин сонго`;
+  return `${form(key, `<div class="lift"><h2>${esc(ex.name)}</h2>${btn('open', 'Явц', { cls: 'link', v: `ex|${i.ex}` })}</div>
+    <div class="big"><label><input name="kg" value="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Жин, ${unit(ex)}"></label><span aria-hidden="true">×</span><label><input name="reps" value="${esc(r)}" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Давталт"></label>
+      <div class="under"><small>${unit(ex)}</small>${steps('kg', `ex:${i.ex}`, 'Жин')}</div><div class="under"><small>давталт</small>${steps('reps', 1, 'Давталт')}</div></div>
+    <p class="last">${last}</p>
+    ${mine.length ? `<p class="mine"><span>Одоо</span>${chips(mine)}</p>` : ''}
+    <details class="rir"><summary>${+rir ? `${rir} давталт үлдээсэн (RIR ${rir})` : 'Failure хүртэл (RIR 0)'}</summary>${choice(key, 'rir', 'Өшөө хэдэн давталт хийж чадах байсан бэ?', 0, [0, 1, 2, 3, 4].map(x => [x, x]))}</details>`, 'log')}
+  <div class="dock">${restPill()}<button class="main" form="log">Сет бүртгэх<b>${k !== '' && r ? `${esc(k)} × ${esc(r)}` : ''}</b></button></div>`;
+}
+const REST = 120;
+function restPill(over) {
+  const mine = s.sets.filter(x => x.date === today); if (!mine.length || !ui.rest || Date.now() - ui.rest > 6e5) return '';
+  return `<div class="glass rest" data-key="rest">${over ? '<span id="over">Сүүлийн сет бүртгэгдлээ</span>' : `<span id="clock" role="timer">${clock()}</span>`}${ui.lastSet && s.sets.some(x => x.id === ui.lastSet) ? btn('undo', over ? 'Буцаах' : 'Сүүлийн сетийг буцаах', { cls: 'link' }) : ''}${btn('restoff', icon(I.close), { cls: 'plain', label: 'Амралтын цаг хаах' })}</div>`;
+}
+const clock = () => { const left = REST - Math.floor((Date.now() - ui.rest) / 1000); return left > 0 ? `<b>${Math.floor(left / 60)}:${pad(left % 60)}</b> амар` : `<b>+${Math.floor(-left / 60)}:${pad(-left % 60)}</b> эхэлж болно`; };
+
+const gear = () => btn('open', icon(I.gear), { cls: 'plain gear', v: 'settings', label: 'Тохиргоо' });
+
+function food(rest) {
+  if (a.empty) return '';
+  const d = s.days[today] || {}, kc = d.kcal || 0, pr = d.protein || 0, K = tens(a.targetKcal), P = Math.round(a.proteinTarget[0]), k = K - kc, p = P - pr;
+  const one = (left, eaten, goal, u, name) => `<div><p><b class="num">${fmt(Math.abs(left))}</b> ${u} ${left >= 0 ? name : 'илүү'}</p>${bar(eaten / goal, `${fmt(eaten)} / ${fmt(goal)} ${u}`)}<small>${fmt(eaten)} / ${fmt(goal)} ${u}</small></div>`;
+  return `<section><h2 class="head">${rest ? 'Амралтын өдрийн хоол' : 'Хоол'}${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2><div class="pair">${one(k, kc, K, 'ккал', 'үлдсэн')}${one(p, pr, P, 'г', 'уураг үлдсэн')}</div></section>`;
+}
+const SLEEP = [5, 5.5, 6, 6.5, 7, 7.5, 8, 8.5, 9, 9.5];
+function checkin() {
+  const d = s.days[today] || {}, last = pts('kg', 400).filter(p => p[0] < dayNum(today)).at(-1)?.[1];
+  const kgPart = Number.isFinite(d.kg) ? '' : form('kg', `<div class="weigh"><label class="field"><span>Жин, кг</span><input name="kg" value="${esc(val('kg', 'kg', last ? n2(last) : ''))}" inputmode="decimal" autocomplete="off"></label>${steps('kg', 0.1, 'Жин')}<button class="btn">Хадгалах</button></div>`);
+  const sleepPart = Number.isFinite(d.sleep) ? '' : `<fieldset class="sleep"><legend>Хэдэн цаг унтсан бэ?</legend><div>${SLEEP.map(h => btn('sleep', h === 5 ? '≤5' : h === 9.5 ? '9+' : h, { cls: 'chip', v: h, label: `${h} цаг` })).join('')}</div></fieldset>`;
+  return `<section><h2 class="head">Өглөөний хэмжилт${btn('open', 'Бүх хэмжилт', { cls: 'link', v: 'day' })}</h2>${Number.isFinite(d.kg) ? `<p class="fact"><b class="num">${fmt(d.kg, 1)}</b> кг өнөөдрийн жин</p>` : ''}${Number.isFinite(d.sleep) ? `<p class="fact"><b class="num">${n2(d.sleep)}</b> цаг унтсан</p>` : ''}${kgPart}${sleepPart}</section>`;
+}
+function worst() {
+  const f = a.findings.find(x => x.level === 'bad') || a.findings.find(x => x.level === 'warn');
+  return f ? `<section><h2 class="head">Эхлээд үүнийг зас</h2>${finding(f)}</section>` : '';
+}
+
+const views = {
+  today() {
+    const t = session(), rec = recordsToday(), all = t.setsTotal > 0 && t.setsDone >= t.setsTotal, date = `${WD[weekday(today)]}, ${longDate(today)}`;
+    const swap = `<details class="swap"><summary>${t.session ? 'Өөр session хийх' : 'Өнөөдөр дасгал хийх'}</summary><div class="chips">${Object.entries(SESSIONS).filter(([k]) => k !== t.session && planOf().sessions[k]?.length).map(([k, n]) => btn('move', n, { cls: 'chip', v: k })).join('')}</div></details>`;
+    if (!t.session && !t.items.length) {
+      const mon = addDays(today, -((weekday(today) + 6) % 7)), need = Object.keys(planOf().days).length, done = new Set(s.sets.filter(x => x.date >= mon && x.date <= today).map(x => x.date)).size;
+      const items = t.next ? planOf().sessions[t.next.session] || [] : [];
+      return `<header class="top"><div><h1>Амралт</h1><p>${date}</p><p class="count">Долоо хоногт ${done}/${need}</p></div>${moon(need ? Math.min(1, done / need) : 0, { label: `Долоо хоногийн ${need} дасгалаас ${done} хийсэн` })}${gear()}</header>
+      ${t.next ? `<section class="next"><h2>${when(t.next.date)} ${SESSIONS[t.next.session]}</h2><p>${items.map(i => esc(s.exercises[i.ex]?.name)).filter(Boolean).join(', ')}</p></section>` : ''}${swap}${food(true)}${checkin()}${worst()}`;
+    }
+    const cur = t.current, rest = t.items.filter(i => i !== cur);
+    return `<header class="top"><div><h1>${t.session ? SESSIONS[t.session] : 'Дасгал'}</h1><p>${date}</p><p class="count">${t.setsTotal ? `${t.setsDone}/${t.setsTotal} сет` : `${t.mine.length} сет`}</p></div>${moon(t.setsTotal ? t.setsDone / t.setsTotal : 0, { blood: rec.length > 0, label: `${t.setsTotal} сетээс ${t.setsDone} хийсэн${rec.length ? ', шинэ дээд амжилттай' : ''}` })}${gear()}</header>
+    ${cur ? logger(cur) : `<section class="finish"><h2>${all ? `${SESSIONS[t.session]} дууслаа` : 'Дасгалаа сонго'}</h2>${rec.length ? `<p>Шинэ дээд амжилт: ${rec.map(id => esc(s.exercises[id].name)).join(', ')}.</p>` : ''}<p class="dim">${t.next ? `Дараагийнх нь ${SESSIONS[t.next.session]}, ${when(t.next.date).toLowerCase()}.` : ''}</p></section>${restPill(true) && `<div class="dock">${restPill(true)}</div>`}`}
+    <section class="list"><h2 class="head">${cur ? 'Бусад нь' : 'Өнөөдрийн дасгал'}</h2>${rest.map(i => `<button type="button" class="row ${i.done >= i.sets ? 'off' : ''}" data-a="pick" data-v="${esc(i.ex)}" data-key="i-${esc(i.ex)}"><span><b>${esc(i.name)}</b><small>${i.done ? s.sets.filter(x => x.date === today && x.ex === i.ex).map(setText).join(', ') : i.target ? `${n2(i.target.kg)} ${unit(s.exercises[i.ex]).replace('кг', `кг × ${i.target.reps}`)}` : 'Жингээ сонгоно'}</small></span><em>${i.done}/${i.sets}</em></button>`).join('')}
+    ${btn('open', `${icon(I.plus)}Өөр дасгал нэмэх`, { cls: 'add', v: 'pick|today' })}</section>
+    ${swap}${food()}${checkin()}${worst()}`;
+  },
+
+  body() {
+    if (a.empty) return `<header class="bar-top"><h1>Бие</h1>${gear()}</header><p>Өнөөдрийн жингээ оруулбал эндээс явцаа харна.</p>${checkin()}`;
+    const good = a.findings.filter(f => f.level === 'good'), t0 = dayNum(today), kg = pts('kg', 60), cut = p => p.slice(0, 85).filter((_, i) => i % 7 === 0).map((y, i) => [t0 + i * 7, y]), path = a.habit && a.enough.intake ? a.habit.path : a.plan.path;
+    const lo = a.habitBand && a.enough.intake && cut(a.habitBand[0]), hi = lo && cut(a.habitBand[1]), band = lo && lo.map((p, i) => [p[0], p[1], hi[i][1]]);
+    const comp = Object.keys(s.days).filter(d => d > addDays(today, -120) && s.days[d].kg && s.days[d].fat).sort().map(d => [dayNum(d), s.days[d].kg, s.days[d].fat]), waist = pts('waist', 180), sleep = pts('sleep', 30), prot = pts('protein', 30).filter(p => p[0] < t0);
+    return `<header class="bar-top"><h1>Бие</h1>${gear()}</header>
+    <section class="first"><p class="hero"><b class="num">${fmt(a.kg, 1)}</b> кг</p><p>${a.pace === undefined ? 'Хоёр долоо хоногт дор хаяж 8 удаа жинлэвэл хандлага нь гарна.' : `Долоо хоногт ${fmt(a.pace * a.kg / 100, 2, true)} кг. Ус, давсны хэлбэлзлийг тэгшилсэн жин.`}</p>
+    ${row('open', 'goal', `Зорилт ${n2(s.profile.goalKg)} кг`, MODE.find(m => m[0] === s.profile.mode)[1])}
+    ${chart('kg', [{ name: 'Жинлэсэн', kind: 'dots', pts: kg }, { name: 'Тэгшилсэн', pts: smooth(kg) }, { name: a.habit && a.enough.intake ? 'Одоогийн хоолоороо' : 'Төлөвлөгөөгөөр', kind: 'dash', pts: cut(path) }], { band, ref: ['Зорилт', s.profile.goalKg], u: ' кг' })}<p>${goalLine()}</p>${band ? '<p class="dim">Саарал зурвас нь зарцуулалтын тооцооны алдаа. Жин 80%-ийн магадлалтайгаар энэ дотор явна.</p>' : ''}</section>
+    <section><h2 class="head">Илчлэг${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2><div class="trio"><p><b class="num">${tens(a.targetKcal)}</b><small>идэх зорилт</small></p><p><b class="num">${a.kcal ? tens(a.kcal) : '–'}</b><small>идсэн дундаж</small></p><p><b class="num">${tens(a.tdee)}</b><small>зарцуулалт ±${tens(a.tdeeSe)}</small></p></div>
+    <p class="dim">${a.measured ? 'Зарцуулалтыг таны жин, хоолны датанаас тооцов.' : 'Дата хүрэлцэхгүй тул зарцуулалт нь одоогоор томьёоны таамаг.'}${a.skippedDays ? ` Дутуу бүртгэсэн ${a.skippedDays} өдрийг тооцоогүй.` : ''}</p>${chart('kcal', [{ name: 'Идсэн', pts: pts('kcal', 30).filter(p => p[0] < t0) }], { ref: ['Зарцуулалт', a.tdee], digits: 0, u: ' ккал' })}</section>
+    <section><h2 class="head">Уураг</h2><p class="fact"><b class="num">${a.protein ? Math.round(a.protein) : '–'}</b> г өдрийн дундаж, зорилт ${Math.round(a.proteinTarget[0])}–${Math.round(a.proteinTarget[1])} г</p>${prot.length > 1 ? chart('prot', [{ name: 'Уураг', pts: prot }], { ref: ['Доод зорилт', a.proteinTarget[0]], digits: 0, u: ' г' }) : ''}</section>
+    <section><h2 class="head">Өөх ба өөхгүй жин</h2><div class="duo"><p><b class="num">${fmt(a.leanKg, 1)}</b><small>кг өөхгүй жин</small></p><p><b class="num">${fmt(a.fatKg, 1)}</b><small>кг өөх, ${fmt(a.fatPct)}%</small></p></div>
+    <p class="dim">${{ scale: `Гэрийн жин өөхийг нарийн хэмжиж чаддаггүй: ±${fmt(a.kg * 0.021, 1)} кг-аас бага өөрчлөлтийг өсөлт, бууралт гэж бүү үз.`, waist: 'Бүсэлхий, өндрөөс чинь тооцсон ойролцоо тоо.', guess: 'Өөх, бүсэлхий хоёрын аль нь ч бүртгэгдээгүй тул энэ бол дундаж хүний таамаг, таных биш.' }[a.fatFrom]}</p>
+    ${a.comp ? `<p>${a.comp.span} хоногт өөхгүй жин ${fmt(a.comp.lean, 1, true)} кг, өөх ${fmt(a.comp.fat, 1, true)} кг.</p>` : ''}${comp.length > 1 ? chart('lean', [{ name: 'Өөхгүй жин', pts: smooth(comp.map(c => [c[0], c[1] * (1 - c[2] / 100)])) }], { u: ' кг' }) + chart('fat', [{ name: 'Өөх', pts: smooth(comp.map(c => [c[0], c[1] * c[2] / 100])) }], { u: ' кг' }) : ''}</section>
+    <section><h2 class="head">Бүсэлхий${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2>${waist.length ? `<p class="fact"><b class="num">${fmt(a.waist ?? waist.at(-1)[1], 1)}</b> см${a.waistChange != null ? `, 4 долоо хоногт ${fmt(a.waistChange, 1, true)}` : ''}</p>${waist.length > 1 ? chart('waist', [{ name: 'Бүсэлхий', pts: waist }], { u: ' см' }) : ''}` : '<p class="dim">Долоо хоногт нэг өглөө хүйсний түвшинд хэмж. Хэвлийн өөх буурч байгааг хамгийн хялбар ингэж мэднэ.</p>'}</section>
+    ${sleep.length > 1 ? `<section><h2 class="head">Нойр</h2>${chart('sleep', [{ name: 'Нойр', pts: sleep }], { ref: ['Зорилт', 7], u: ' цаг' })}</section>` : ''}
+    <section><h2 class="head">Бүх дүгнэлт</h2>${a.findings.filter(f => f.level !== 'good').map(finding).join('')}${good.length ? `<details class="swap"><summary>Сайн байгаа ${good.length} зүйл</summary>${good.map(finding).join('')}</details>` : ''}</section>`;
+  },
+
+  power() {
+    if (a.empty) return `<header class="bar-top"><h1>Хүч</h1>${gear()}</header><p>Rank биеийн жинтэй харьцуулж гардаг. Эхлээд жингээ оруул.</p>${checkin()}`;
+    const r = a.rank, T = r.total, ids = Object.keys(a.lifts).sort((x, y) => a.lifts[y].progress - a.lifts[x].progress);
+    const part = (n, x, sub) => x ? `<div class="part"><p><b>${n}</b><span>${x.name}</span></p>${bar(x.progress, `${x.name}, дараагийн түвшний ${fmt(x.progress * 100)}%`)}<small>${sub}</small></div>` : '';
+    return `<header class="bar-top"><h1>Хүч</h1>${gear()}</header>
+    ${T ? `<section class="rank first">${moon(T.next ? T.progress : 1, { cls: 'large', blood: ids.some(i => a.lifts[i].custom && a.lifts[i].status === 'done') || recordsToday().length > 0, label: `${T.next || T.name} түвшин хүртэл ${fmt(T.progress * 100)}%` })}<h2 class="num">${T.name}</h2><p>${T.next ? `${T.next} хүртэл ${fmt(T.progress * 100)}% явлаа` : 'Хамгийн дээд түвшин'}</p>
+      <ol class="levels">${E.LEVELS.map((n, i) => `<li ${i === T.index ? 'aria-current="step"' : ''} class="${i < T.index ? 'got' : ''}">${n}</li>`).join('')}</ol></section>
+    <section>${part('Хүч', r.strength, 'Bench, squat, deadlift')}${part('Булчин', r.muscle, r.muscle ? `Дасгалууд чинь эхэлснээсээ хойш дунджаар ${fmt(r.muscle.pct, 1)}% хүчтэй болсон` : '')}${part('Тогтмол байдал', r.steady, r.steady ? `Сүүлийн 8 долоо хоногийн дасгал, хоолны бүртгэл ${fmt(r.steady.pct)}%` : '')}<p class="dim">Түвшний зааг нь энэ аппын өөрийнх, судалгаанаас аваагүй.</p></section>
+    <section><h2 class="head">Тэмцээний хүмүүстэй харьцуулбал</h2>${Object.entries(r.lifts).map(([id, l]) => `<div class="versus"><p><b>${esc(s.exercises[id].name)}</b><span class="num">${fmt(l.pct)}<small>%</small></span></p><p class="dim">${l.next ? `${l.name}. ${l.next} болоход 1RM ${kg1(l.kgToNext)} кг дутуу.` : l.name}</p></div>`).join('')}<p class="dim">Допингийн шалгалттай тэмцээнд орсон ${s.profile.sex === 'f' ? 'эмэгтэйчүүдийн' : 'эрэгтэйчүүдийн'} хэдэн хувийг давж байгаа, биеийн жинг тооцсон. Тэд энгийн хүнээс хамаагүй хүчтэй. <a href="${SOURCES.norms[2]}" target="_blank" rel="noopener">OpenPowerlifting</a></p></section>` : `<section class="rank first">${moon(0, { cls: 'large' })}<h2 class="num">Rank</h2><p>Эхний дасгалаа бүртгэхэд түвшин чинь гарна.</p></section>`}
+    <section><h2 class="head">100 кг-ийн клуб</h2>${Object.keys(s.exercises).filter(i => s.exercises[i].club).map(club).join('')}<p class="dim">«Бэлэн» гэдэг нь тооцоолсон 1RM 100 кг хүрсэн, «Орсон» гэдэг нь 100 кг-ыг үнэхээр өргөсөн.</p></section>
+    <section><h2 class="head">Булчин</h2><div class="switch" role="group" aria-label="Зургийн өнгө">${[['rank', 'Түвшин'], ['sets', '7 хоногийн сет']].map(([k, n]) => btn('shade', n, { cls: 'seg', v: k, more: `aria-pressed="${shade === k}"` })).join('')}</div>${figure()}</section>
+    <section class="list"><h2 class="head">Бүх дасгал${btn('open', 'Нэмэх', { cls: 'link', v: 'pick|look' })}</h2>${ids.map(id => { const l = a.lifts[id]; return `<button type="button" class="row lift-row" data-a="open" data-v="ex|${esc(id)}" data-key="l-${esc(id)}"><span><b>${esc(s.exercises[id].name)}</b>${bar(l.progress, `Зорилтын ${fmt(l.progress * 100)}%`)}</span><em>${kg1(l.now)}<small>/ ${n2(l.goal)} кг</small></em>${icon(I.go)}</button>`; }).join('') || '<p class="dim">Бүртгэсэн дасгал алга.</p>'}</section>`;
+  },
+
+  coach() {
+    const ready = C.hasKey(), ask = ['Одоо намайг юу хамгийн их саатуулж байна?', 'Bench press-ээ яаж өсгөх вэ?', 'Өнөөдөр юу идвэл зорилтдоо хүрэх вэ?', 'Хөтөлбөрөөс минь юуг нь өөрчлөх вэ?'];
+    return `<header class="bar-top"><h1>Зөвлөгч</h1>${gear()}</header>
+    ${ready ? '' : `<section class="first"><p>AI зөвлөгчид Google-ийн үнэгүй түлхүүр хэрэгтэй. Түлхүүргүй ч бусад бүх тооцоо ажиллана.</p>${btn('open', 'Түлхүүр оруулах', { v: 'settings' })}</section>`}
+    <div class="chat" aria-live="polite">${chat.map(m => `<p class="${m.role}">${esc(m.text)}</p>`).join('')}${busy ? '<p class="model wait">Датаг чинь уншиж байна…</p>' : ''}</div>
+    ${ready && !chat.length ? `<section class="first list">${ask.map(q => row('ask', q, q, '')).join('')}</section>` : ''}
+    ${ready ? `<div class="dock">${form('ask', `<div class="glass composer"><textarea name="q" rows="1" placeholder="Асуултаа бич" aria-label="Асуулт">${esc(val('ask', 'q', ''))}</textarea><button class="round send" aria-label="Асуух" ${busy ? 'disabled' : ''}>${icon(I.send)}</button></div>`)}</div>` : ''}
+    <section><h2 class="head">Тооцооны эх сурвалж</h2>${Object.values(SOURCES).map(([n, t, u]) => `<article class="source"><h3><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a></h3><p>${esc(t)}</p></article>`).join('')}</section>`;
+  },
+
+  book() {
+    const head = `<header class="bar-top"><h1>Дэвтэр</h1>${gear()}</header><div class="switch" role="group" aria-label="Дэвтрийн хэсэг">${[['log', 'Түүх'], ['plan', 'Хөтөлбөр']].map(([k, n]) => btn('seg', n, { cls: 'seg', v: k, more: `aria-pressed="${seg === k}"` })).join('')}</div>`;
+    if (seg === 'plan') {
+      const p = planOf();
+      return `${head}<section class="first"><h2 class="head">Долоо хоног</h2>${form('week', [1, 2, 3, 4, 5, 6, 0].map(d => `<label class="day"><span>${WD[d]}</span><select name="${d}" data-c="week">${[['', 'Амралт'], ...Object.entries(SESSIONS)].map(([k, n]) => `<option value="${k}" ${(p.days[d] || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join(''))}</section>
+      <section class="list"><h2 class="head">Дасгалууд</h2>${Object.entries(SESSIONS).map(([k, n]) => { const l = p.sessions[k] || []; return row('open', `session|${k}`, n, l.map(i => esc(s.exercises[i.ex]?.name)).filter(x => x !== '').join(', ') || 'Дасгал алга', `${l.reduce((x, i) => x + i.sets, 0)} сет`); }).join('')}</section>
+      <section class="list"><h2 class="head">Өөрийн дасгал${btn('open', 'Нэмэх', { cls: 'link', v: 'custom' })}</h2>${Object.entries(s.exercises).filter(([id]) => id.startsWith('c-')).map(([id, e]) => row('open', `custom|${id}`, esc(e.name), e.direct.map(m => MUSCLES[m]).join(', '))).join('') || '<p class="dim">Жагсаалтад байхгүй дасгалаа энд нэмнэ.</p>'}</section>`;
+    }
+    const by = {}; for (const x of s.sets) (by[x.date] ||= []).push(x);
+    const dates = Object.keys(by).sort().reverse();
+    const nameOf = l => { const ids = new Set(l.map(x => x.ex)), score = Object.entries(planOf().sessions).map(([k, i]) => [k, i.filter(x => ids.has(x.ex)).length]).sort((x, y) => y[1] - x[1])[0]; return score?.[1] >= 2 ? SESSIONS[score[0]] : 'Дасгал'; };
+    return `${head}<section class="first">${dates.length ? '' : '<p>Бүртгэсэн дасгал алга. Өнөөдрийн эхний сетээ хийхэд энд гарна.</p>'}${dates.slice(0, ui.more || 30).map((d, i) => `<details class="past" data-key="d-${d}" ${i ? '' : 'open'}><summary><span><b>${nameOf(by[d])}</b><small>${when(d)}</small></span><em>${by[d].length} сет</em></summary>${[...new Set(by[d].map(x => x.ex))].map(ex => `<div class="done-ex"><p>${esc(s.exercises[ex]?.name || 'Устгасан дасгал')}</p>${chips(by[d].filter(x => x.ex === ex))}</div>`).join('')}</details>`).join('')}
+    ${dates.length > (ui.more || 30) ? btn('more', 'Өмнөхийг харах') : ''}${btn('open', `${icon(I.plus)}Өнгөрсөн өдрийн сет нэмэх`, { cls: 'add', v: 'pick|past' })}</section>`;
+  },
+};
+
+function club(id) {
+  const l = a.lifts[id], n = esc(s.exercises[id].name);
+  if (!l) return `<div class="club"><p><b>${n}</b>${btn('open', 'Жингээ оруулах', { cls: 'link', v: `ex|${id}` })}</p>${bar(0, 'Дата алга')}</div>`;
+  const st = l.club.status, word = st === 'done' ? 'Орсон' : st === 'ready' ? 'Бэлэн' : `${kg1(l.club.left)} кг дутуу`;
+  return `<button type="button" class="club ${st}" data-a="open" data-v="ex|${id}" data-key="club-${id}"><p><b>${n}</b><span>${word}</span></p>${bar(st === 'done' ? 1 : l.now / 100, `1RM ${kg1(l.now)} кг, өргөсөн ${n2(l.done)} кг`, l.done < 100 && l.done / 100)}<small>${st === 'done' ? `${n2(l.done)} кг өргөсөн` : `1RM ${kg1(l.now)} кг, өргөсөн нь ${n2(l.done)} кг. ${st === 'ready' ? '100 кг-ыг нэг удаа өргөж үз.' : etaText(l.club.eta)}`}</small></button>`;
+}
+
+// ---------- body drawing: right half of each side, mirrored ----------
+const FIG = [
+  [['', 'M0 4C7 4 10 9 9.500 16 9 23 5 29 0 29zM0 27H5.500L6.500 34H0z'], ['traps', 'M6.300 32C8 36 14 38.500 20 40.500L7 41.500z'], ['chest', 'M.8 43.500C7 41 14 41 19 43.500 21.500 48 21 54 18 58.500 13 62.500 5 62 .8 59.500z'], ['fdelt', 'M20 41.500C24.500 41.500 28 44 28.500 49.500 28 54.500 26 58 22.500 60 22.800 53 22 47 20 41.500z'], ['sdelt', 'M26.500 42.300C32.500 44 35.500 50 34.500 58.500 33 61 30.500 62.500 28.500 62.500 30.500 55 30 47.500 26.500 42.300z'],
+    ['biceps', 'M27 60.500C31 62.500 34 67 34.500 74 34.500 80 33 84 30.500 86.500 27 83 24.500 77 24.300 69 24.500 65 25.500 62 27 60.500z'], ['forearms', 'M31.500 87C36 84 39 89 40 97 40.500 105 40 112 39 118L35.500 118.500C33 110 30.500 98 31.500 87z'], ['', 'M35.500 119.800 39.200 119.300C42 123 42 130 39 134.500 36 133 34.500 126 35.500 119.800z'],
+    ['abs', 'M.8 62.500C5 64 8 64 10.500 64L10.800 71H.8zM.8 72.500H10.800L10.600 80H.8zM.8 81.500H10.600L10.200 90H.8zM.8 91.500H10.200C9 101 5 108 .8 111z'], ['abs', 'M12 64C15 63.500 17.500 61.500 19.300 59.500 20 68 18.500 76 17.500 82 17 89 18 94 19 98L11.800 101C12.500 88 12.500 76 12 64z'],
+    ['quads', 'M11 103.500 19.500 100C23.500 110 24.500 124 22.500 138 21.500 146 20 152 18.500 156 14.500 158.500 11.500 157 10 153.500 9.500 138 7.500 120 11 103.500z'], ['adductors', 'M1.200 112.500C5 110 7.500 107.500 9.600 104.500 7 118 8 130 8.500 142 4.500 134 1.800 124 1.200 112.500z'], ['', 'M10.500 157.500C13 159.500 16 159.500 18 158 18.500 162 18 165 17 167H11C10 164 10 160 10.500 157.500z'],
+    ['calves', 'M17.800 167C20.800 174 21 183 18.500 192 17.500 196 16.800 199 16.500 202L14 202C15.500 190 15 178 13.500 168.500z'], ['', 'M10.800 168.500 12.300 168.500C13.800 178 14 191 12.700 202L11.500 202C9.500 191 8.800 178 10.800 168.500zM11.300 203.500H16.800C19 207 21 210 20.500 212.500H11.500C10.500 209.500 10.800 206 11.300 203.500z']],
+  [['', 'M0 4C7 4 10 9 9.500 16 9 22 7 27 5.500 28.500H0z'], ['traps', 'M.8 30H5.800C6.500 35 12 38.500 19 40.500 14 47 9 56 .8 76z'], ['rdelt', 'M20.500 41.300C28 41 33.500 45 34.500 54 30 56 25 52.500 19 45.500z'], ['back', 'M18 47C21 50 24 53 26 55 25 66 21 80 15.500 92L.8 96V79C9 62 13 52 18 47z'],
+    ['triceps', 'M27.500 57C30 57.500 33 57 34.500 56 36 65 36.500 76 33.500 86L29.500 86C26 79 25.500 67 27.500 57z'], ['forearms', 'M30 87.500H34C38 91 40 100 40 118L35.800 118.500C32.500 110 29.500 98 30 87.500z'], ['', 'M35.500 119.800 39.800 119.300C42 123 42 130 39 134.500 36 133 34.500 126 35.500 119.800z'],
+    ['glutes', 'M.8 97.500 15.500 94C20 99 22.500 107 21.500 115 17 121.500 7 122.500 .8 118z'], ['hams', 'M4 122C11 123.500 18 121.500 22 117.500 24 130 22.500 144 19 157 17 154 15 153 13.500 153 12 153 11 154.500 10 156.500 8.500 145 5.500 133 4 122z'], ['adductors', 'M1 120.500 2.700 121.500C4 130 6 138 7.500 147 3.500 139 1.500 130 1 120.500z'],
+    ['calves', 'M13.800 155C18.500 157 21.500 167 20 178 19 185 17.500 190 16.500 195H12C9 185 8 170 10.800 160 11.500 157.500 12.500 155.500 13.800 155z'], ['', 'M12 196.500H16.500L17 206C18 209 18 211 17.500 212.500H11C10.500 210 11 208 11.500 206z']],
+];
+const tone = m => shade === 'rank' ? a.rank?.muscles[m]?.index ?? -1 : !a.weekly ? -1 : [0.5, 4, 10, 20].filter(x => a.weekly[m] >= x).length - 1;
+function figure() {
+  const rank = shade === 'rank', names = rank ? E.LEVELS : ['4-өөс доош', '4–10', '10–20', '20-оос дээш'];
+  const text = m => rank ? a.rank?.muscles[m]?.name ?? 'дата алга' : `${fmt(a.weekly?.[m] ?? 0, 1)} сет`;
+  const side = (f, x, label) => { const half = f.map(([m, d]) => `<path d="${d}" class="${m ? `t${tone(m)}` : 'skin'}"/>`).join(''); return `<g transform="translate(${x} 0)">${half}<g transform="scale(-1 1)">${half}</g></g><text x="${x}" y="226" text-anchor="middle">${label}</text>`; };
+  return `<svg class="figure" viewBox="0 0 200 230" role="img" aria-label="Биеийн урд, ар тал. Утгыг доорх жагсаалтаас уншина.">${side(FIG[0], 50, 'Урд')}${side(FIG[1], 150, 'Ар')}</svg>
+  <p class="key">${names.map((n, i) => `<span><i class="sw t${i}"></i>${n}</span>`).join('')}</p>
+  <ul class="muscles">${Object.keys(MUSCLES).map(m => `<li><i class="sw t${tone(m)}"></i>${MUSCLES[m]}<b>${text(m)}</b></li>`).join('')}</ul>
+  <p class="dim">${rank ? 'Дасгалууд нь эхэлснээс хойш хэдэн хувь хүчтэй болсныг харуулна: 5% Бар, 15% Чөтгөр, 30% Луу, 50% Бурхан.' : `Сүүлийн 4 долоо хоногийн дундаж. Туслах булчинд хагас сет тооцсон. 4–10 сет хамгийн үр ашигтай. <a href="${SOURCES.volume[2]}" target="_blank" rel="noopener">Pelland et al.</a>`}</p>`;
+}
+
+// ---------- sheets ----------
+const title = t => `<header class="sheet-top">${btn('back', icon(stack.length > 1 ? I.back : I.close), { cls: 'plain', label: stack.length > 1 ? 'Буцах' : 'Хаах' })}<h2>${t}</h2></header>`;
+const save = (t = 'Хадгалах') => `<button class="main">${t}</button>`;
+const serverForm = () => form('server', `${field('server', 'url', 'Серверийн хаяг', '', 'type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://garou.….workers.dev"')}${field('server', 'token', 'Token', '', 'type="password" autocapitalize="off" spellcheck="false"')}<button class="main" ${busy ? 'disabled' : ''}>Холбох</button>`);
+const muscleOptions = Object.entries(MUSCLES);
+
+const sheets = {
+  ex(id) {
+    const ex = s.exercises[id], l = a.lifts?.[id], days = {}; if (!ex) return title('Дасгал олдсонгүй');
+    for (const x of s.sets) if (x.ex === id) (days[x.date] ||= []).push(x);
+    const h = a.empty ? [] : E.strengthHistory(s.sets, id, s.exercises, a.ctx), dates = Object.keys(days).sort().reverse(), u = unit(ex);
+    return `${title(esc(ex.name))}${l ? `<div class="trio"><p><b class="num">${kg1(l.now)}</b><small>1RM тооцоо</small></p><p><b class="num">${n2(l.done)}</b><small>өргөсөн дээд жин</small></p><p><b class="num">${n2(l.goal)}</b><small>зорилт</small></p></div>${bar(l.progress, `Зорилтын ${fmt(l.progress * 100)}%`, l.done < l.goal && l.done / l.goal)}
+    <p>${l.status === 'done' ? 'Зорилтдоо хүрсэн. Шинийг тавь.' : l.status === 'ready' ? `1RM чинь хүрчихсэн. ${n2(l.goal)} кг-ыг нэг удаа өргөж батал.` : etaText(l.eta)}</p>
+    ${form(`goal:${id}`, `<div class="weigh">${field(`goal:${id}`, 'kg', 'Зорилт, кг', n2(l.goal))}${steps('kg', 2.5, 'Зорилт')}<button class="btn">Хадгалах</button></div>`)}${l.custom ? btn('goaloff', 'Зорилтыг апп өөрөө сонгоно', { cls: 'link', v: id }) : '<p class="dim">Апп сонгосон зорилт. Хэдийд ч өөрчилж болно.</p>'}${ex.load === 'total' ? '' : `<p class="dim">Энд бүх жин ${ex.load === 'side' ? 'нэг талынх' : 'нэг гарынх'}.</p>`}
+    ${h.length > 1 ? chart(`ex-${id}`, [{ name: 'Тооцоолсон 1RM', pts: h }], { ref: ['Зорилт', l.goal], digits: 1, u: ' кг' }) : ''}` : ''}
+    ${dates.length ? `<h3 class="head">Түүх</h3>${dates.slice(0, 20).map(d => `<div class="done-ex"><p>${when(d)}</p>${chips(days[d])}</div>`).join('')}` : `<h3 class="head">Одоогийн дээд сет</h3>${form(`base:${id}`, `<div class="two">${field(`base:${id}`, 'kg', `Жин, ${u}`, s.profile.baseline?.[id]?.kg)}${field(`base:${id}`, 'reps', 'Давталт', s.profile.baseline?.[id]?.reps, 'inputmode="numeric"')}</div><p class="dim">Failure хүртэл хийсэн хамгийн сайн сетээ бич. Анхны зорилт үүнээс гарна.</p>${save()}`)}`}`;
+  },
+  set(id) {
+    const [, ex0, d0] = id.split(':'), x = s.sets.find(v => v.id === id) || { ex: ex0, date: d0, kg: '', reps: '', rir: 0 }, ex = s.exercises[x.ex], k = `set:${id}`;
+    return `${title(esc(ex?.name || 'Сет'))}${form(k, `<div class="two">${field(k, 'kg', `Жин, ${ex ? unit(ex) : 'кг'}`, x.kg === '' ? '' : n2(x.kg))}${field(k, 'reps', 'Давталт', x.reps, 'inputmode="numeric"')}</div>${choice(k, 'rir', 'Үлдээсэн давталт (RIR)', x.rir, [0, 1, 2, 3, 4].map(r => [r, r]))}${field(k, 'date', 'Огноо', x.date, `type="date" max="${today}"`)}${save()}`)}${x.id ? btn('delset', 'Сетийг устгах', { cls: 'danger', v: id }) : ''}`;
+  },
+  day(date = today) {
+    const k = `day:${date}`, d = s.days[date] || {}, f = (n, l, whole) => field(k, n, l, d[n], whole ? 'inputmode="numeric"' : undefined);
+    return `${title('Өдрийн хэмжилт')}<label class="field"><span>Огноо</span><input type="date" value="${date}" max="${today}" data-c="day"></label>${form(k, `<div class="two">${f('kg', 'Жин, кг')}${f('sleep', 'Нойр, цаг')}${f('kcal', 'Илчлэг, ккал', 1)}${f('protein', 'Уураг, г')}${f('waist', 'Бүсэлхий, см')}${f('fat', 'Өөх, %')}${f('steps', 'Алхам', 1)}</div><p class="dim">Хоосон үлдээсэн нь бүртгэгдэхгүй. Утгаа арилгаад хадгалбал тэр өдрөөс устана.</p>${save()}`)}
+    <h3 class="head">Health-ээс</h3><p>Garou Shortcut-аа ажиллуулсны дараа дар.</p>${btn('paste', 'Хуулсан датаг оруулах')}`;
+  },
+  goal() {
+    const p = s.profile;
+    return `${title('Биеийн зорилт')}${form('goal', `${choice('goal', 'mode', 'Одоо юунд анхаарч байна?', p.mode, MODE)}${field('goal', 'goalKg', 'Хүрэх жин, кг', n2(p.goalKg))}<p class="dim">Өөрчилбөл өдрийн илчлэг, таамаг хоёр шууд дахин бодогдоно.</p>${save()}`)}`;
+  },
+  pick(use) {
+    const q = find.trim().toLowerCase(), skip = use.startsWith('plan:') ? new Set((planOf().sessions[use.slice(5)] || []).map(i => i.ex)) : new Set();
+    const groups = muscleOptions.map(([m, n]) => [n, Object.entries(s.exercises).filter(([id, e]) => e.direct[0] === m && !skip.has(id) && (!q || `${e.name} ${n}`.toLowerCase().includes(q)))]).filter(g => g[1].length);
+    return `${title('Дасгал сонгох')}<label class="field"><span>Хайх</span><input type="search" data-c="find" value="${esc(find)}" autocomplete="off" placeholder="bench, нуруу…"></label>
+    ${groups.map(([n, l]) => `<section class="list" data-key="g-${n}"><h3 class="head">${n}</h3>${l.map(([id, e]) => row('choose', `${use}|${id}`, esc(e.name), '', '', id)).join('')}</section>`).join('') || '<p>Ийм дасгал алга.</p>'}${btn('open', `${icon(I.plus)}Өөрийн дасгал үүсгэх`, { cls: 'add', v: 'custom' })}`;
+  },
+  session(k) {
+    const l = planOf().sessions[k] || [];
+    return `${title(SESSIONS[k])}${l.map((i, n) => `<div class="plan-row" data-key="p-${esc(i.ex)}"><b>${esc(s.exercises[i.ex]?.name || 'Устгасан дасгал')}</b><div><span class="sets">${i.sets} сет</span>${btn('plan', icon(I.minus), { cls: 'round', v: `${k}|${n}|less`, label: 'Сет хасах', more: i.sets < 2 ? 'disabled' : '' })}${btn('plan', icon(I.plus), { cls: 'round', v: `${k}|${n}|more`, label: 'Сет нэмэх' })}<i></i>${btn('plan', icon(I.up), { cls: 'round', v: `${k}|${n}|up`, label: 'Дээш зөөх', more: n ? '' : 'disabled' })}${btn('plan', icon(I.close), { cls: 'round', v: `${k}|${n}|del`, label: 'Хасах' })}</div></div>`).join('') || '<p>Дасгал алга. Доороос нэм.</p>'}${btn('open', `${icon(I.plus)}Дасгал нэмэх`, { cls: 'add', v: `pick|plan:${k}` })}`;
+  },
+  custom(id = '') {
+    const e = s.exercises[id] || { name: '', direct: ['chest'], indirect: [], load: 'total', range: [6, 10] }, k = `custom:${id}`;
+    return `${title(id ? 'Дасгал засах' : 'Өөрийн дасгал')}${form(k, `${field(k, 'name', 'Нэр', e.name, 'maxlength="60"')}${select(k, 'direct', 'Гол булчин', e.direct[0], muscleOptions)}${select(k, 'indirect', 'Туслах булчин', e.indirect[0] || '', [['', 'Байхгүй'], ...muscleOptions])}${choice(k, 'load', 'Жингээ яаж бичих вэ?', e.load, [['total', 'Нийт'], ['side', 'Нэг талд'], ['hand', 'Нэг гарт']])}<div class="two">${field(k, 'lo', 'Давталт, доод', e.range[0], 'inputmode="numeric"')}${field(k, 'hi', 'Давталт, дээд', e.range[1], 'inputmode="numeric"')}</div>${save()}`)}${id ? btn('delcustom', 'Дасгалыг устгах', { cls: 'danger', v: id }) : ''}`;
+  },
+  settings() {
+    const p = s.profile, st = S.syncStatus(), on = st.state !== 'off', word = { off: 'Холбоогүй', idle: st.at ? `${ago(st.at)} синк хийсэн` : 'Холбогдсон', syncing: 'Синк хийж байна', offline: 'Интернэтгүй', error: 'Алдаатай' }[st.state];
+    const part = (key, name, state, body) => `<details class="set-part" data-key="${key}"><summary><b>${name}</b><small>${state}</small></summary><div>${body}</div></details>`;
+    return `${title('Тохиргоо')}
+    ${part('me', 'Миний мэдээлэл', `${p.age} нас, ${n2(p.height)} см`, form('profile', `${choice('profile', 'sex', 'Хүйс', p.sex, [['m', 'Эрэгтэй'], ['f', 'Эмэгтэй']])}<div class="two">${field('profile', 'born', 'Төрсөн он', p.born, 'inputmode="numeric"')}${field('profile', 'height', 'Өндөр, см', n2(p.height))}</div>${save()}`))}
+    ${row('open', 'goal', 'Биеийн зорилт', `${MODE.find(m => m[0] === p.mode)[1]}, ${n2(p.goalKg)} кг`)}
+    ${part('smith', 'Smith bar-ийн жин', p.smithBar ? `${n2(p.smithBar)} кг` : 'Оруулаагүй', form('smith', `<p>Smith дээр та нэг талын жингээ бичдэг. Bar-ийн жинг мэдэхгүй бол 1RM бодсоноос бага гарна. Машин бүрийнх өөр, голдуу 7–20 кг: наалт дээр нь бичсэн байдаг, эсвэл ажилтнаас асуу.</p>${field('smith', 'smithBar', 'Bar, кг', p.smithBar ? n2(p.smithBar) : '')}${save()}`))}
+    ${part('server', 'Сервер', word, on ? `<p>${st.message ? esc(st.message) : 'Өөрчлөлт бүр утсанд хадгалагдаад дараа нь серверт очно.'}</p><div class="btns">${btn('sync', 'Одоо синк хийх')}${btn('disconnect', 'Салгах')}</div>` : `${st.message ? `<p>${esc(st.message)}</p>` : ''}<p>Health-ийн дата өөрөө орж ирэх, lock screen widget ажиллах хоёрт сервер хэрэгтэй. Аппыг ашиглахад заавал биш.</p>${serverForm()}`)}
+    ${on ? part('keys', 'Shortcut, widget-ийн token', keys ? 'Харагдаж байна' : 'Нууц', keys ? `<p class="dim">Token хоёрыг одоо хуул. Энэ хуудсыг хаахад дахин харагдахгүй, шинийг үүсгэх хэрэг гарна.</p>${[['ingest', 'Shortcut-д'], ['widget', 'Widget-д']].map(([k, n]) => `<div class="copy"><span>${n}<code>${esc(keys[k])}</code></span>${btn('copy', 'Хуулах', { v: `key:${k}` })}</div>`).join('')}` : `<p>Shortcut зөвхөн дата илгээх, widget зөвхөн унших эрхтэй тусдаа token авна. Дахин үүсгэвэл өмнөх хоёр нь ажиллахаа болино.</p>${btn('tokens', 'Token үүсгэх')}`) : ''}
+    ${part('shortcut', 'Health Shortcut', 'Жин, хоол, алхам өөрөө орно', shortcutGuide(on))}
+    ${part('widget', 'Lock screen widget', 'Scriptable апп', `<ol><li>App Store-оос <b>Scriptable</b> суулга.</li><li>Доорх товчоор script-ийг хуулаад Scriptable-д шинэ script болгож тавь. Нэрийг нь Garou болго.</li><li>Script-ийг нэг удаа ажиллуулж серверийн хаяг, widget-ийн token хоёроо оруул.</li><li>Lock screen дээр удаан дараад <b>Customize</b>, <b>Lock Screen</b>, <b>Add Widgets</b>, <b>Scriptable</b>. Нэмсэн widget дээрээ дараад Script-д нь Garou-г сонго.</li></ol><p class="dim">iOS widget-ийг хэдэн минут тутам биш, өөрийн үзэмжээр шинэчилдэг.</p><a class="btn" href="widget/garou.js" target="_blank" rel="noopener">Script нээх</a>`)}
+    ${part('ai', 'AI зөвлөгч', C.hasKey() ? 'Түлхүүртэй' : 'Түлхүүргүй', form('ai', `<p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>-гоос үнэгүй түлхүүр ав. Карт холбоогүй бол төлбөр гарахгүй.</p>${field('ai', 'key', 'Gemini API түлхүүр', '', `type="password" autocapitalize="off" spellcheck="false" placeholder="${C.hasKey() ? 'Хадгалсан' : ''}"`)}<p class="dim">Түлхүүр зөвхөн энэ утсанд үлдэнэ. Асуулт бүртэй чинь жин, хоол, нойр, дасгалын тоо Google руу очдог, нэр очихгүй. Үнэгүй эрхээр илгээсэн датаг Google бүтээгдэхүүнээ сайжруулахад ашигладаг.</p>${save(C.hasKey() ? 'Солих' : 'Хадгалах')}`) + (C.hasKey() ? btn('keyoff', 'Түлхүүрийг устгах', { cls: 'danger' }) : ''))}
+    ${part('csv', 'Cronometer CSV', 'Хуучин хоолны түүх', `<p>cronometer.com дээр More, Account, Export Data, <b>Daily Nutrition</b>.</p><label class="btn file">CSV сонгох<input type="file" data-c="csv" accept=".csv,text/csv"></label>`)}
+    ${part('data', 'Нөөц ба устгах', 'JSON файл', `<p>${on ? 'Дата энэ утсанд, хуулбар нь таны серверт байна.' : 'Дата зөвхөн энэ утсанд байна. Аппыг устгавал хамт устах тул сард нэг нөөцөл.'}</p><div class="btns">${btn('export', 'Нөөц татах')}<label class="btn file">Сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label></div>${on ? btn('erase', 'Серверээс бүх датаг устгах', { cls: 'danger' }) : ''}`)}`;
+  },
+};
+const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 'Дөнгөж сая' : m < 60 ? `${m} минутын өмнө` : m < 1440 ? `${Math.round(m / 60)} цагийн өмнө` : `${Math.round(m / 1440)} өдрийн өмнө`; };
+const v3 = (n, p) => `${n}\n‹${p}: Start Date›\n‹${p}: Value›\n`;
+const TEMPLATE = v3('WEIGHT', 'Weight') + v3('FAT', 'Body Fat') + v3('WAIST', 'Waist') + v3('KCAL', 'Dietary Energy') + v3('PROTEIN', 'Protein') + v3('STEPS', 'Steps') + 'SLEEP\n‹Sleep: Start Date›\n‹Sleep: End Date›\n‹Sleep: Value›';
+const shortcutGuide = on => `<p>Нэг л удаа үүсгэнэ. Эхлээд Cronometer-ийн More, Connect Apps, <b>Apple Health</b>-ийг, OKOK-ийн тохиргооноос Health-ийг асаа.</p>
+<ol><li><b>Shortcuts</b> апп дээр <b>+</b> дараад нэрийг Garou болго.</li>
+<li><b>Find Health Samples</b> нэм. Type: <b>Weight</b>. Filter: Start Date, is in the last, <b>30 days</b>. Group by: <b>Day</b>. Limit унтраалттай.</li>
+<li>Яг ингэж дахин тавыг нэм: <b>Body Fat Percentage, Dietary Energy, Protein, Steps, Waist Circumference</b>. Жагсаалтад байхгүйг нь алгас.</li>
+<li><b>Sleep</b>-ийг адилхан нэм, гэхдээ Group by нь <b>None</b>. Нойроо хэмждэггүй бол алгас, аппад гараар сонгоно.</li>
+<li><b>Text</b> нэмээд доорх загварыг тавь. ‹ › бүрийн оронд нэрлэсэн хувьсагчийг нь оруулж, дээр нь дараад Start Date, End Date, Value-гийн алийг нь болохыг сонго. Огнооны Date Format нь <b>ISO 8601</b>, Include Time асаалттай.</li></ol>
+<pre>${esc(TEMPLATE)}</pre>${btn('copy', 'Загварыг хуулах', { v: 'tpl' })}
+<h3>Серверт илгээх</h3>${on ? '' : '<p class="dim">Эхлээд дээрх Сервер хэсэгт холбогдоно.</p>'}
+<ol><li><b>Get Contents of URL</b> нэм. URL: <code>${esc(S.syncStatus().url || '‹серверийн хаяг›')}/v1/health</code></li><li>Show More: Method <b>POST</b>.</li><li>Headers: Key нь <code>Authorization</code>, Text нь <code>Bearer ‹Shortcut-ийн token›</code>.</li><li>Request Body: <b>File</b>, File нь дээрх <b>Text</b>.</li></ol>
+<h3>Өөрөө ажилладаг болгох</h3><p>Shortcuts, <b>Automation</b>, <b>+</b>, <b>App</b>. Cronometer-ийг сонгоод <b>Is Closed</b>, <b>Run Immediately</b> гэж тэмдэглээд Garou shortcut-аа зааж өг. Хоолоо бүртгээд Cronometer-ийг хаах болгонд дата өөрөө орно.</p>
+<h3>Сервергүй бол</h3><p>Get Contents of URL-ийн оронд <b>Copy to Clipboard</b> нэм. Shortcut-аа ажиллуулаад «Бүх хэмжилт» хуудасны «Хуулсан датаг оруулах»-ыг дар.</p>`;
+
+function start() {
+  return `<header class="hello">${moon(0.62)}<h1>Garou</h1><p>Өнөөдөр юу өргөх, юу идэхийг датанаас чинь бодож хэлнэ.</p></header>
+  ${form('start', `${choice('start', 'sex', 'Хүйс', 'm', [['m', 'Эрэгтэй'], ['f', 'Эмэгтэй']])}<div class="two">${field('start', 'born', 'Төрсөн он', '', 'inputmode="numeric"')}${field('start', 'height', 'Өндөр, см', '')}${field('start', 'kg', 'Одоогийн жин, кг', '')}${field('start', 'goalKg', 'Хүрэх жин, кг', '')}</div>${choice('start', 'mode', 'Одоо юунд анхаарах вэ?', 'gain', MODE)}${save('Эхлэх')}`)}
+  <details class="set-part from-server" data-key="server"><summary><b>Серверээс татах</b><small>Өмнө нь ашиглаж байсан бол</small></summary><div><p>Профайл, дасгал, хэмжилт чинь серверээс ирнэ. Дээрхийг бөглөх хэрэггүй.</p>${serverForm()}</div></details>
+  <label class="btn file">Нөөцөөс сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label><p class="dim">Дата энэ утсанд хадгалагдана. Бүртгэл үүсгэх шаардлагагүй.</p>`;
+}
+
+// ---------- render ----------
+const TABS = { today: ['Өнөөдөр', I.today], body: ['Бие', I.body], power: ['Хүч', I.power], coach: ['Зөвлөгч', I.coach], book: ['Дэвтэр', I.book] };
+function render() {
+  read(); moons = 0;
+  document.body.classList.toggle('new', !s.profile);
+  morph($('#view'), s.profile ? views[tab]() : start());
+  morph($('#nav'), s.profile ? Object.entries(TABS).map(([k, [n, i]]) => `<button type="button" data-a="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(i)}<span>${n}</span></button>`).join('') : '');
+  const box = $('#sheet'), top = stack.at(-1);
+  if (top && s.profile) {
+    morph($('#panel'), `<div data-key="${esc(top.join('|'))}">${sheets[top[0]](top[1])}</div>`);
+    if (!box.open) { box.showModal(); $('#panel').scrollTop = 0; }
+  } else if (box.open) { keys = null; box.close(); }
+}
+const open = (...x) => { stack.push(x); render(); $('#panel').scrollTop = 0; };
+const back = () => { stack.pop(); render(); };
+const go = t => { if (t === tab) return scrollTo({ top: 0, behavior: 'smooth' }); scrolls[tab] = scrollY; tab = t; render(); scrollTo(0, scrolls[t] || 0); };
+
+let hide, undo;
+function toast(text, fn) {
+  const t = $('#toast'), b = t.lastElementChild; undo = fn;
+  ($('#sheet').open ? $('#sheet') : document.body).append(t); // a modal makes everything outside it inert
+  t.firstElementChild.textContent = text; b.hidden = !fn;
+  t.classList.add('on'); clearTimeout(hide); hide = setTimeout(() => t.classList.remove('on'), fn ? 6000 : 4000);
+}
+const write = (list, text, fn) => { try { S.put(list); if (text) toast(text, fn); return true; } catch (e) { toast(e.message); return false; } };
+const saveProfile = (o, text) => { const { age, ...p } = s.profile; return write([{ kind: 'profile', id: 'me', value: { ...p, ...o } }], text); };
+const savePlan = fn => { const p = structuredClone(planOf()); fn(p); saveProfile({ plan: p }); };
+
+// The one big moment: the shadow slides over the full moon and it turns red.
+let momentEnd;
+function moment(head, text) {
+  morph($('#moment-body'), ''); morph($('#moment-body'), `${moon(1, { blood: true })}<h2>${esc(head)}</h2><p>${esc(text)}</p>${btn('momentoff', 'Үргэлжлүүлэх')}`);
+  $('#moment').showModal(); clearTimeout(momentEnd); momentEnd = setTimeout(() => $('#moment').close(), 7000);
+}
+
+// ---------- forms ----------
+const num = (f, name, whole) => { const v = f.elements[name].value.trim(); return v === '' ? null : E.number(v, whole); };
+const ok = (v, lo, hi) => v !== null && v >= lo && v <= hi;
+const YEAR = () => new Date().getFullYear();
+const pick = (f, name) => f.elements[name].value;
+const bad = (f, name, text) => { toast(text); f.elements[name].focus?.(); return false; };
+function person(f) {
+  const born = num(f, 'born'), height = num(f, 'height');
+  if (!ok(born, YEAR() - 100, YEAR() - 18)) return bad(f, 'born', 'Төрсөн оноо шалга. Тооцоо 18-аас дээш насныханд зориулагдсан.');
+  if (!ok(height, 120, 230)) return bad(f, 'height', 'Өндрөө см-ээр бич.');
+  return { sex: pick(f, 'sex'), born, height };
+}
+function target(f, now) {
+  const goalKg = num(f, 'goalKg'), mode = pick(f, 'mode');
+  if (!ok(goalKg, 35, 250)) return bad(f, 'goalKg', 'Хүрэх жингээ кг-аар бич.');
+  if (now && (mode === 'gain' && goalKg < now - 1 || mode === 'cut' && goalKg > now + 1)) return bad(f, 'goalKg', `Одоо ${fmt(now, 1)} кг байна. Хүрэх жин сонгосон зорилготойгоо зөрж байна.`);
+  return { goalKg, mode };
+}
+const forms = { // return true = saved, forget the draft
+  start(f) {
+    const p = person(f); if (!p) return; const kg = num(f, 'kg');
+    if (!ok(kg, ...E.LIMITS.kg)) return bad(f, 'kg', 'Одоогийн жингээ кг-аар бич.');
+    const g = target(f, kg); if (!g) return;
+    return write([{ kind: 'profile', id: 'me', value: { ...p, ...g } }, { kind: 'day', id: `${today}:kg`, value: kg }]) && (scrollTo(0, 0), true);
+  },
+  profile(f) { const p = person(f); return p && saveProfile(p, 'Хадгаллаа.'); },
+  goal(f, id) {
+    if (!id) { const g = target(f, a.kg); return g && saveProfile(g, 'Зорилтыг хадгаллаа.') && (back(), true); }
+    const kg = num(f, 'kg'); if (!ok(kg, 0.5, 1000)) return bad(f, 'kg', 'Зорилтоо кг-аар бич.');
+    return write([{ kind: 'goal', id, value: kg }], `Зорилт ${n2(kg)} кг боллоо.`);
+  },
+  base(f, id) {
+    const kg = num(f, 'kg') ?? 0, reps = num(f, 'reps');
+    if (!ok(kg, s.exercises[id].bw ? 0 : 0.5, 1000)) return bad(f, 'kg', 'Жингээ кг-аар бич.');
+    if (!ok(reps, 1, 100) || reps % 1) return bad(f, 'reps', 'Давталтаа бүхэл тоогоор бич.');
+    return saveProfile({ baseline: { ...s.profile.baseline, [id]: { kg, reps } } }, 'Хадгаллаа.');
+  },
+  smith(f) { const v = num(f, 'smithBar') ?? 0; return ok(v, 0, 50) ? saveProfile({ smithBar: v }, 'Хадгаллаа. 1RM-үүд дахин бодогдлоо.') : bad(f, 'smithBar', '0–50 кг хооронд бич.'); },
+  kg(f) { const v = num(f, 'kg'); return ok(v, ...E.LIMITS.kg) ? write([{ kind: 'day', id: `${today}:kg`, value: v }], 'Жинг хадгаллаа.') : bad(f, 'kg', 'Жингээ кг-аар бич.'); },
+  day(f, date) {
+    const old = s.days[date] || {}, list = [];
+    for (const k of Object.keys(E.LIMITS)) {
+      const v = num(f, k, k === 'kcal' || k === 'steps');
+      if (v === null) { if (Number.isFinite(old[k])) list.push({ kind: 'day', id: `${date}:${k}`, value: null }); continue; }
+      if (!ok(v, ...E.LIMITS[k])) return bad(f, k, `${f.elements[k].labels[0].innerText.split('\n')[0]}: ${E.LIMITS[k].join('–')} хооронд байх ёстой.`);
+      if (v !== old[k]) list.push({ kind: 'day', id: `${date}:${k}`, value: v });
+    }
+    if (!list.length) return bad(f, 'kg', 'Өөрчлөгдсөн тоо алга.');
+    return write(list, 'Хадгаллаа.') && (back(), true);
+  },
+  log(f, ex) {
+    const v = lift(f, ex); if (!v) return;
+    const l = a.lifts?.[ex], before = a.empty ? 0 : bestBefore(ex, today), had = recordsToday(), id = crypto.randomUUID();
+    if (!write([{ kind: 'set', id, value: { date: today, ex, ...v, t: Date.now() } }])) return;
+    read();
+    const i = session().items.find(x => x.ex === ex), name = s.exercises[ex].name, what = `${name}, ${n2(v.kg)} кг × ${v.reps}`;
+    keep({ rest: Date.now(), lastSet: id, ...(ui.pick?.ex === ex && i.done >= i.sets && { pick: null }) });
+    const rec = recordsToday().includes(ex) && !had.includes(ex);
+    if (l && s.exercises[ex].club && l.done < 100 && v.kg >= 100) moment('100 кг-ийн клубт орлоо', what);
+    else if (l && l.done < l.goal && v.kg >= l.goal) moment('Зорилтдоо хүрлээ', what);
+    else if (rec && before && !had.length) moment('Шинэ дээд амжилт', what);
+    else if (rec && before) toast(`${name}: шинэ дээд амжилт.`);
+    if (i.done >= i.sets) scrollTo({ top: 0, behavior: 'smooth' });
+    return true;
+  },
+  set(f, id) {
+    const [, ex0] = id.split(':'), old = s.sets.find(x => x.id === id), ex = old?.ex || ex0, v = lift(f, ex), date = pick(f, 'date'); if (!v) return;
+    if (!date || date > today) return bad(f, 'date', 'Огноогоо шалга.');
+    return write([{ kind: 'set', id: old ? id : crypto.randomUUID(), value: { date, ex, ...v, t: old?.t ?? Date.now() } }], 'Сетийг хадгаллаа.') && (back(), true);
+  },
+  custom(f, id) {
+    const name = pick(f, 'name').trim(), direct = pick(f, 'direct'), ind = pick(f, 'indirect'), lo = num(f, 'lo'), hi = num(f, 'hi');
+    if (!name) return bad(f, 'name', 'Дасгалынхаа нэрийг бич.');
+    if (!ok(lo, 1, 50) || !ok(hi, lo, 50) || lo % 1 || hi % 1) return bad(f, 'lo', 'Давталтын доод тоо дээдээсээ их байж болохгүй.');
+    const { indirect, ...old } = s.exercises[id] || {};
+    return write([{ kind: 'custom', id: id || `c-${crypto.randomUUID()}`, value: { ...old, name, direct: [direct], indirect: ind && ind !== direct ? [ind] : [], load: pick(f, 'load'), range: [lo, hi] } }], 'Дасгалыг хадгаллаа.') && (back(), true);
+  },
+  async server(f) {
+    const both = pick(f, 'url').trim().split(/\s+/), url = both[0], token = both[1] || pick(f, 'token').trim(); busy = true; // address and token may be pasted together render();
+    const fresh = !s.profile; try { await S.connect(url, token); if (fresh) scrollTo(0, 0); toast('Серверт холбогдлоо.'); return true; }
+    catch (e) { toast(e.message); } finally { busy = false; }
+  },
+  ai(f) { const k = pick(f, 'key').trim(); if (!k) return bad(f, 'key', 'Түлхүүрээ тавь.'); C.setKey(k); toast('Түлхүүрийг хадгаллаа.'); return true; },
+  ask(f) { const q = pick(f, 'q').trim(); if (q && !busy) { ask(q); return true; } },
+};
+function lift(f, ex) {
+  const kg = num(f, 'kg') ?? 0, reps = num(f, 'reps'), bw = s.exercises[ex]?.bw;
+  if (!ok(kg, bw ? 0 : 0.5, 1000)) return bad(f, 'kg', 'Жингээ кг-аар бич.');
+  if (!ok(reps, 1, 100) || reps % 1) return bad(f, 'reps', 'Давталтаа бүхэл тоогоор бич.');
+  return { kg, reps, rir: Number(pick(f, 'rir')) };
+}
+async function ask(q) {
+  chat.push({ role: 'user', text: q }); busy = true; render();
+  scrollTo({ top: $('.chat').offsetTop + $('.chat').offsetHeight - innerHeight / 2, behavior: 'smooth' });
+  try { chat.push({ role: 'model', text: await C.ask(s, chat) }); }
+  catch (e) { chat.pop(); (drafts.ask ||= {}).q ??= q; toast(e.message); }
+  busy = false; render();
+}
+
+// ---------- taps ----------
+const acts = {
+  tab: go, back, seg(v) { seg = v; render(); }, shade(v) { shade = v; render(); }, more() { keep({ more: (ui.more || 30) + 30 }); render(); },
+  open(v) { const i = v.indexOf('|'); find = ''; i < 0 ? open(v) : open(v.slice(0, i), v.slice(i + 1)); },
+  step(_v, el) {
+    const f = el.closest('form'), box = f.elements[el.dataset.n], d = +el.dataset.d, now = E.number(box.value || '0') || 0;
+    let st = +el.dataset.s;
+    if (el.dataset.s.startsWith('ex:')) { const ex = s.exercises[el.dataset.s.slice(3)], v = d < 0 ? now - 0.01 : now; st = v >= 200 ? 5 : v >= 40 || ex.load === 'hand' && v >= 10 ? 2.5 : 1.25; }
+    const next = Math.max(el.dataset.n === 'reps' ? 1 : 0, d > 0 ? (Math.floor(now / st + 1e-6) + 1) * st : (Math.ceil(now / st - 1e-6) - 1) * st);
+    box.value = n2(next); (drafts[f.dataset.form] ||= {})[el.dataset.n] = box.value; render();
+  },
+  pick(v) { keep({ pick: { date: today, ex: v } }); render(); scrollTo({ top: 0, behavior: 'smooth' }); },
+  move(v) { keep({ moved: { date: today, session: v }, pick: null }); render(); scrollTo(0, 0); },
+  choose(v) {
+    const [use, id] = v.split('|');
+    if (use === 'today') { stack = []; acts.pick(id); }
+    else if (use === 'look') { stack.pop(); open('ex', id); }
+    else if (use === 'past') { stack.pop(); open('set', `new:${id}:${addDays(today, -1)}`); }
+    else { stack.pop(); savePlan(p => (p.sessions[use.slice(5)] ||= []).push({ ex: id, sets: 2 })); render(); }
+  },
+  plan(v) {
+    const [k, n, what] = v.split('|'), i = +n, l0 = planOf().sessions[k];
+    savePlan(p => { const l = p.sessions[k]; if (what === 'more') l[i].sets++; if (what === 'less') l[i].sets--; if (what === 'up') l.splice(i - 1, 0, ...l.splice(i, 1)); if (what === 'del') l.splice(i, 1); });
+    if (what === 'del') toast(`${s.exercises[l0[i].ex]?.name || 'Дасгал'} хасагдлаа.`, () => savePlan(p => { p.sessions[k] = l0; }));
+  },
+  sleep(v) { write([{ kind: 'day', id: `${today}:sleep`, value: +v }], 'Нойрыг хадгаллаа.', () => write([{ kind: 'day', id: `${today}:sleep`, value: null }])); },
+  undo() { const x = s.sets.find(v => v.id === ui.lastSet); keep({ rest: null, lastSet: null, ...(x && { pick: { date: today, ex: x.ex } }) }); if (x) { write([{ kind: 'set', id: x.id, value: null }], 'Сүүлийн сетийг буцаалаа.'); (drafts[`log:${x.ex}`] ||= {}); Object.assign(drafts[`log:${x.ex}`], { kg: n2(x.kg), reps: String(x.reps), rir: x.rir }); render(); } },
+  restoff() { keep({ rest: null }); render(); },
+  delset(id) { const { id: _id, ...value } = s.sets.find(x => x.id === id); back(); write([{ kind: 'set', id, value: null }], 'Сетийг устгалаа.', () => write([{ kind: 'set', id, value }])); },
+  goaloff(id) { delete drafts[`goal:${id}`]; write([{ kind: 'goal', id, value: null }], 'Зорилтыг апп сонголоо.'); },
+  delcustom(id) {
+    if (s.sets.some(x => x.ex === id)) return toast('Энэ дасгалд бүртгэсэн сет байна. Эхлээд сетүүдийг нь устга.');
+    const { ...value } = s.exercises[id]; back();
+    write([{ kind: 'custom', id, value: null }], 'Дасгалыг устгалаа.', () => write([{ kind: 'custom', id, value }]));
+  },
+  sync() { S.sync(); },
+  disconnect() { if (confirm('Серверээс салгах уу? Утсан дээрх дата хэвээр үлдэнэ.')) { S.disconnect(); keys = null; } },
+  async tokens() { try { keys = await S.tokens(); render(); } catch (e) { toast(e.message); } },
+  async copy(v) { try { await navigator.clipboard.writeText(v === 'tpl' ? TEMPLATE : keys[v.slice(4)]); toast('Хууллаа.'); } catch { toast('Хуулж чадсангүй. Текст дээр удаан дараад хуул.'); } },
+  async paste() {
+    try { const { days, count } = S.importHealth(await navigator.clipboard.readText()); toast(`${Object.keys(days).length} өдрийн ${count} утга орлоо.`); }
+    catch (e) { toast(e.name === 'NotAllowedError' ? 'Дахин дараад гарч ирэх Paste-ийг зөвшөөр.' : e.message); }
+  },
+  export() {
+    const file = new File([S.exportBackup()], `garou-${today}.json`, { type: 'application/json' });
+    if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
+    const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4);
+  },
+  async erase() { if (confirm('Серверт байгаа бүх дата, нэвтрэх token хамт устана, сэргээх боломжгүй. Устгах уу?')) try { await S.deleteServerData(); toast('Серверийн датаг устгалаа. Утсан дээрх нь хэвээр.'); } catch (e) { toast(e.message); } },
+  keyoff() { C.setKey(''); toast('Түлхүүрийг устгалаа.'); render(); },
+  ask(v) { ask(v); }, momentoff() { $('#moment').close(); },
+};
+document.addEventListener('click', e => {
+  if (e.target === $('#toast button')) { $('#toast').classList.remove('on'); return undo?.(); }
+  if (e.target === $('#sheet')) { stack = []; return render(); }
+  const el = e.target.closest('[data-a]'); if (el) acts[el.dataset.a](el.dataset.v, el);
+});
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const key = e.target.dataset.form, i = key.indexOf(':'), done = await (i < 0 ? forms[key](e.target) : forms[key.slice(0, i)](e.target, key.slice(i + 1)));
+  if (done) { delete drafts[key]; if (document.activeElement?.closest('form') === e.target) document.activeElement.blur(); }
+  render();
+});
+document.addEventListener('input', e => {
+  const f = e.target.closest('form')?.dataset.form;
+  if (e.target.dataset.c === 'find') { find = e.target.value; return render(); }
+  if (f && e.target.name && !e.target.dataset.c) { (drafts[f] ||= {})[e.target.name] = e.target.value; if (f.startsWith('log:')) render(); }
+});
+document.addEventListener('change', async e => {
+  const t = e.target, c = t.dataset.c;
+  if (c === 'week') return savePlan(p => { t.value ? p.days[t.name] = t.value : delete p.days[t.name]; });
+  if (c === 'day') { if (t.value && t.value <= today) { stack[stack.length - 1] = ['day', t.value]; render(); } return; }
+  const file = t.files?.[0]; if (!file) return;
+  try {
+    const text = await file.text();
+    if (c === 'csv') toast(`${S.importCronometer(text).count} утга орлоо.`);
+    if (c === 'backup') { const n = S.importBackup(text); toast(`${n.days} өдөр, ${n.sets} сет сэргээлээ.`); }
+  } catch (err) { toast(err.message); }
+  t.value = '';
+});
+document.addEventListener('pointerdown', probe); document.addEventListener('pointermove', probe);
+document.addEventListener('toggle', e => { if (e.target.open && e.target.matches('.rir, .swap')) e.target.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, true);
+$('#sheet').addEventListener('cancel', e => { e.preventDefault(); back(); });
+$('#moment').addEventListener('close', () => clearTimeout(momentEnd));
+document.addEventListener('visibilitychange', () => { if (!document.hidden) render(); });
+setInterval(() => { const c = $('#clock'); if (c && ui.rest) Date.now() - ui.rest > 6e5 ? render() : morph(c, clock()); }, 1000);
+
+S.subscribe(render);
+render();
+navigator.serviceWorker?.register('sw.js');

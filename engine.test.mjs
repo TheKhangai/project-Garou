@@ -63,7 +63,7 @@ test('fractional sets, easy sets ignored', () => {
 test('double progression', () => {
   const s = (reps, kg = 80) => [{ ex: 'bench', date: '2026-12-28', kg, reps, rir: 1 }], ex = E.EXERCISES.bench;
   let t = E.nextTarget(s(7), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [80, 8]);
-  t = E.nextTarget(s(9), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [82.5, 5]);
+  t = E.nextTarget(s(9), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [82.5, 4]);
   assert.equal(E.nextTarget([], 'bench', ex, '2026-12-31'), null);
 });
 
@@ -121,4 +121,67 @@ test('Cronometer CSV', () => {
   const { days } = E.parseCronometer('Date,Energy (kcal),"Protein (g)","Fat, x"\n2026-12-30,2500.5,140,"a,b"\n2026-12-31,0,0,x\n');
   assert.deepEqual(days, { '2026-12-30': { kcal: 2500.5, protein: 140 } });
   assert.throws(() => E.parseCronometer('a,b\n1,2'));
+});
+
+test('1RM follows the published repetition table', () => {
+  const b = E.EXERCISES.bench, r = (kg, reps, ex = b, ctx) => E.e1rm({ kg, reps, rir: 0 }, ex, ctx);
+  assert.equal(r(100, 1), 100); near(r(90, 4), 100, 0.01); near(r(80, 9), 100, 0.01); near(r(70, 14), 100, 0.01);
+  near(r(80, 13, E.EXERCISES.legpress), 100, 0.01);
+  near(E.e1rm({ kg: 90, reps: 2, rir: 2 }, b), 100, 0.01);
+});
+
+test('plates per side: the bar is part of the lift', () => {
+  const ex = E.EXERCISES.smithincline, ctx = { smithBar: 10 };
+  assert.equal(E.totalLoad(25, ex, ctx), 60); assert.equal(E.writtenLoad(60, ex, ctx), 25);
+  near(E.e1rm({ kg: 25, reps: 4, rir: 0 }, ex, ctx), (60 / 0.9 - 10) / 2, 0.01);
+  near(E.e1rm({ kg: 10, reps: 4, rir: 0 }, E.EXERCISES.dip, { bodyKg: 70 }), 80 / 0.9 - 70, 0.01);
+});
+
+test('percentiles hit the source table and the kg to the next rank is right', () => {
+  near(E.percentile('bench', 6.58 * 74 ** (2 / 3), 74, 'm'), 50, 0.01);
+  const p = person({ tdee: 2500, eat: 2700, kg: 74 }); p.profile = { ...profile, baseline: { bench: { kg: 60, reps: 1 } } };
+  const a = E.analyse(p, '2026-12-31'), r = a.rank.lifts.bench;
+  assert.equal(r.name, 'Чоно'); near(E.percentile('bench', 60 + r.kgToNext, a.kg, 'm'), 10, 0.01);
+});
+
+test('100 kg club: estimated is ready, lifted is done', () => {
+  const run = (kg, reps) => { const p = person(); p.sets.push({ id: 'x', ex: 'bench', date: '2026-12-30', kg, reps, rir: 0 }); return E.analyse(p, '2026-12-31').lifts.bench.club.status; };
+  assert.deepEqual([run(60, 5), run(90, 5), run(100, 1)], ['open', 'ready', 'done']);
+});
+
+test('no date is promised without a measured gain', () => {
+  assert.equal(E.eta(100, { now: 80, slope: 0.1, slopeSe: 0.2 }), null);
+  const e = E.eta(100, { now: 80, slope: 1, slopeSe: 0.2 }); assert.equal(e.weeks, 20); assert.ok(e.soonest < 20 && e.latest > 20 && !e.far);
+});
+
+test('today follows the weekday plan, and the widget fits on a lock screen', () => {
+  const p = person({ today: '2026-12-28' }); // Monday
+  p.profile = { ...profile, plan: E.DEFAULT_PLAN, baseline: { bench: { kg: 90, reps: 3 } } };
+  p.sets.push({ id: 'a', ex: 'bench', date: '2026-12-28', kg: 90, reps: 3, rir: 0 });
+  const t = E.todayPlan(p, '2026-12-28');
+  assert.equal(t.session, 'push'); assert.equal(t.current.ex, 'bench'); assert.equal(t.setsDone, 1); assert.equal(t.current.target.kg, 90);
+  assert.equal(E.todayPlan(p, '2026-12-31').session, null); assert.deepEqual(E.todayPlan(p, '2026-12-31').next, { date: '2027-01-01', session: 'upper' });
+  const w = E.widget(p, '2026-12-28'); assert.equal(w.session, 'Push'); assert.ok(JSON.stringify(w).length < 700);
+});
+
+test('every plan exercise and muscle exists', () => {
+  for (const s of Object.values(E.DEFAULT_PLAN.sessions)) for (const i of s) assert.ok(E.EXERCISES[i.ex], i.ex);
+  for (const [id, e] of Object.entries(E.EXERCISES)) for (const m of [...e.direct, ...e.indirect]) assert.ok(E.MUSCLES[m], id + m);
+});
+
+test('no profile yet, and odd lines in the Health text', () => {
+  const s = { days: { '2026-12-31': { kg: 70 } }, sets: [], exercises: E.EXERCISES, goals: {}, profile: null };
+  assert.equal(E.analyse(s, '2026-12-31').empty, true); assert.ok(E.todayPlan(s, '2026-12-28').items.length); assert.equal(E.widget(s, '2026-12-28').kg, null);
+  assert.deepEqual(E.parseHealth('WEIGHT\n2026-12-30\n70\nFAT\nconstructor\n2026-12-30').days, { '2026-12-30': { kg: 70 } });
+});
+
+test('muscle rank counts the gain since the start, and 1RM is never under a weight just lifted', () => {
+  const p = person({ n: 30 }), set = (date, kg) => ({ id: date, date, ex: 'fly', kg, reps: 8, rir: 0 });
+  p.goals = {}; p.sets = [set('2026-12-03', 50)];
+  const first = E.analyse(p, '2026-12-03').rank.muscles.chest; assert.equal(first.index, 0); assert.ok(Math.abs(first.pct) < 1e-9);
+  p.sets.push(set('2026-12-29', 60)); const later = E.analyse(p, '2026-12-31').rank.muscles.chest;
+  assert.equal(later.index, 2); assert.ok(Math.abs(later.pct - 20) < 1e-6);
+  const q = person({ n: 40 }); q.goals = {}; q.sets = [70, 71, 70, 72, 71, 70, 71].map((kg, i) => ({ id: 'b' + i, date: E.addDays('2026-11-25', i * 5), ex: 'bench', kg, reps: 5, rir: 0 }));
+  q.sets.push({ id: 'top', date: '2026-12-31', ex: 'bench', kg: 100, reps: 1, rir: 0 });
+  assert.ok(E.analyse(q, '2026-12-31').lifts.bench.now >= 100);
 });

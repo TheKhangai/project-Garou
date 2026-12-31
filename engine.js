@@ -2,46 +2,55 @@
 
 export const MUSCLES = {
   chest: 'Цээж', back: 'Нуруу', traps: 'Трапец', fdelt: 'Мөр (урд)', sdelt: 'Мөр (хажуу)', rdelt: 'Мөр (ар)',
-  biceps: 'Бицепс', triceps: 'Трицепс', quads: 'Гуя (урд)', hams: 'Гуя (ар)', glutes: 'Өгзөг', calves: 'Шилбэ', abs: 'Хэвлий',
+  biceps: 'Бицепс', triceps: 'Трицепс', quads: 'Гуя (урд)', hams: 'Гуя (ар)', glutes: 'Өгзөг', adductors: 'Гуя (дотор)', calves: 'Шилбэ', abs: 'Хэвлий', forearms: 'Шуу',
 };
 
-// [name, direct muscles, indirect muscles, rep range, share of body weight lifted]
-const E = (name, direct, indirect = '', range = [8, 12], bw = 0) =>
-  ({ name, direct: direct.split(' '), indirect: indirect ? indirect.split(' ') : [], range, bw });
-const C = [5, 9];
+// load: how the lifter writes the weight. total = everything incl. bar, side = plates on one side, hand = one dumbbell / one arm
+// reps: which repetition table fits (press, legpress, other). bw: share of body weight lifted. club: counts for the 100 kg club
+const E = (name, direct, indirect = '', o = {}) =>
+  ({ name, direct: direct.split(' '), indirect: indirect ? indirect.split(' ') : [], range: [6, 10], bw: 0, load: 'total', reps: 'other', ...o });
+const HEAVY = [4, 8], LIGHT = [8, 12], HAND = { load: 'hand' }, SMITH = { load: 'side', smith: true }, PRESS = { range: HEAVY, reps: 'press' };
 export const EXERCISES = {
-  bench: E('Bench press', 'chest', 'triceps fdelt', C),
-  incline: E('Incline press', 'chest fdelt', 'triceps', C),
-  dbbench: E('Dumbbell bench press', 'chest', 'triceps fdelt', C),
-  chestmachine: E('Machine chest press', 'chest', 'triceps fdelt', C),
-  fly: E('Chest fly / pec deck', 'chest'),
-  dip: E('Dip', 'chest triceps', 'fdelt', C, 1),
-  pushup: E('Push-up', 'chest', 'triceps fdelt', [8, 20], 0.64),
-  ohp: E('Overhead press', 'fdelt', 'triceps sdelt', C),
-  lateral: E('Lateral raise', 'sdelt', '', [10, 15]),
-  reardelt: E('Rear delt fly / face pull', 'rdelt', 'back', [10, 15]),
-  pullup: E('Pull-up / chin-up', 'back', 'biceps rdelt', C, 1),
-  pulldown: E('Lat pulldown', 'back', 'biceps rdelt', [6, 10]),
-  row: E('Barbell / dumbbell row', 'back', 'biceps rdelt traps', [6, 10]),
-  cablerow: E('Cable / machine row', 'back', 'biceps rdelt traps', [6, 10]),
+  bench: E('Bench press', 'chest', 'triceps fdelt', { ...PRESS, club: true }),
+  smithincline: E('Smith close-grip incline press', 'chest fdelt', 'triceps', { ...PRESS, ...SMITH }),
+  incline: E('Incline barbell press', 'chest fdelt', 'triceps', PRESS),
+  dbbench: E('Dumbbell bench press', 'chest', 'triceps fdelt', { ...PRESS, ...HAND }),
+  chestmachine: E('Machine chest press', 'chest', 'triceps fdelt', PRESS),
+  fly: E('Pec deck fly', 'chest'),
+  dip: E('Dip', 'chest triceps', 'fdelt', { ...PRESS, bw: 1 }),
+  pushup: E('Push-up', 'chest', 'triceps fdelt', { range: [8, 20], bw: 0.64, reps: 'press' }),
+  ohp: E('Overhead press', 'fdelt', 'triceps sdelt', { ...PRESS, club: true }),
+  dbpress: E('Dumbbell shoulder press', 'fdelt', 'triceps sdelt', { ...PRESS, ...HAND }),
+  lateral: E('Dumbbell lateral raise', 'sdelt', '', { range: LIGHT, ...HAND }),
+  cablelateral: E('Single-arm cable lateral raise', 'sdelt', '', { range: LIGHT, ...HAND }),
+  reardelt: E('Rear delt fly / face pull', 'rdelt', 'back', { range: LIGHT }),
+  pullup: E('Pull-up / chin-up', 'back', 'biceps rdelt', { range: HEAVY, bw: 1 }),
+  pulldown: E('Lat pulldown', 'back', 'biceps rdelt'),
+  row: E('Barbell row', 'back', 'biceps rdelt traps'),
+  widerow: E('Wide-grip upper back row', 'back rdelt', 'biceps traps', { range: HEAVY }),
+  cablerow: E('Close-grip row', 'back', 'biceps rdelt traps'),
   shrug: E('Shrug', 'traps'),
-  curl: E('Biceps curl', 'biceps'),
-  hammer: E('Hammer curl', 'biceps'),
+  curl: E('Dumbbell biceps curl', 'biceps', '', HAND),
+  hammer: E('Hammer curl', 'biceps', 'forearms', { ...HAND, range: HEAVY }),
+  supination: E('Single-arm supination', 'forearms', 'biceps', { ...HAND, range: HEAVY }),
   pushdown: E('Triceps pushdown', 'triceps'),
-  ohext: E('Overhead triceps extension', 'triceps'),
+  ohext: E('Single-arm triceps extension', 'triceps', '', HAND),
   skull: E('Skull crusher', 'triceps'),
-  squat: E('Squat', 'quads glutes', '', C),
-  hack: E('Hack squat', 'quads', 'glutes', C),
-  legpress: E('Leg press', 'quads', 'glutes', [6, 10]),
-  split: E('Bulgarian split squat / lunge', 'quads glutes', '', [6, 10]),
+  squat: E('Squat', 'quads glutes', 'adductors', { range: HEAVY, club: true }),
+  hack: E('Hack squat', 'quads', 'glutes', { reps: 'legpress' }),
+  legpress: E('Leg press', 'quads', 'glutes adductors', { reps: 'legpress' }),
+  split: E('Bulgarian split squat / lunge', 'quads glutes', 'adductors', HAND),
   legext: E('Leg extension', 'quads'),
-  deadlift: E('Deadlift', 'hams glutes', 'back traps quads', [3, 6]),
-  rdl: E('Romanian deadlift', 'hams glutes', 'back', C),
-  legcurl: E('Leg curl', 'hams'),
-  hipthrust: E('Hip thrust', 'glutes', 'hams', [6, 10]),
-  calf: E('Calf raise', 'calves', '', [8, 15]),
-  crunch: E('Cable / machine crunch', 'abs', '', [8, 15]),
-  legraise: E('Hanging leg raise', 'abs', '', [8, 15]),
+  deadlift: E('Deadlift', 'hams glutes', 'back traps quads', { range: [3, 6], club: true }),
+  rdl: E('Romanian deadlift', 'hams glutes', 'back', { range: HEAVY }),
+  sldl: E('Machine stiff-leg deadlift', 'hams glutes', 'back', { range: HEAVY }),
+  legcurl: E('Seated leg curl', 'hams'),
+  hipthrust: E('Hip thrust', 'glutes', 'hams'),
+  adduction: E('Hip adduction', 'adductors'),
+  calf: E('Machine calf raise', 'calves', '', { range: LIGHT }),
+  smithcalf: E('Smith calf raise', 'calves', '', { ...SMITH, load: 'total' }),
+  crunch: E('Cable crunch', 'abs'),
+  legraise: E('Hanging leg raise', 'abs', '', { range: LIGHT }),
 };
 
 export const SOURCES = {
@@ -64,6 +73,8 @@ export const SOURCES = {
   spot2: ['Brobakken et al. 2023, Physiol Rep', '16 хүний RCT. Хэвлийн удаан хугацааны дасгал их биеийн өөхийг илүү бууруулсан гэсэн эсрэг дүн. Давтагдаагүй.', 'https://doi.org/10.14814/phy2.15853'],
   bia: ['Siedler et al. 2023, Br J Nutr', '15 жин. Өөхний хувийн өөрчлөлтийг хэмжихэд нэг хүн дээр 1.7–2.6 хувийн алдаатай.', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10404482/'],
   rfm: ['Woolcott & Bergman 2018, Sci Rep', 'Өндөр, бүсэлхийгээр өөхний хувь тооцох RFM томьёо (DXA-тай тулгасан).', 'https://doi.org/10.1038/s41598-018-29362-1'],
+  reps: ['Nuzzo et al. 2024, Sports Med', '269 судалгаа, 7289 хүн. Хувь тус бүрд хэдэн давталт хийж чаддагийг тогтоосон. 1RM-ийн тооцоо үүн дээр суурилсан.', 'https://doi.org/10.1007/s40279-023-01937-7'],
+  norms: ['OpenPowerlifting, 2026-12-26', 'Допингийн шалгалттай, тоноглолгүй тэмцээнд орсон 18–39 насны хүмүүсийн дээд амжилт. Rank-ийн харьцуулалт.', 'https://www.openpowerlifting.org'],
   energy: ['Hall 2007, Br J Nutr', 'Жин өөрчлөгдөхөд өөх, булчин ямар харьцаатай явахыг тооцдог Forbes-ийн загвар.', 'https://doi.org/10.1017/S0007114507691946'],
   bmr: ['Mifflin et al. 1990, Am J Clin Nutr', 'Амрах үеийн илчлэг зарцуулалтын томьёо. Дата хангалтгүй үеийн эхний таамагт ашиглав.', 'https://doi.org/10.1093/ajcn/51.2.241'],
   creatine: ['Burke et al. 2023, Nutrients', '10 судалгаа. Креатин дасгалтай хамт булчинд маш бага нэмэлт ашигтай.', 'https://doi.org/10.3390/nu15092116'],
@@ -115,9 +126,32 @@ export function project({ kg, fatKg, kcal, tdee, goal, days = 364, adapt = 22 })
 }
 
 // ---------- training ----------
-export const loadOf = (set, ex, bodyKg) => set.kg + (ex.bw || 0) * (bodyKg || 0);
-// Epley, counting reps in reserve as reps that could have been done
-export const e1rm = (load, reps, rir) => load * (1 + (reps + rir) / 30);
+export const BAR = 20;
+// everything the working muscles move, from the number the lifter wrote down
+export function totalLoad(kg, ex, { bodyKg = 0, smithBar = 0 } = {}) {
+  return (ex.load === 'side' ? 2 * kg + (ex.smith ? smithBar || 0 : BAR) : kg) + (ex.bw || 0) * bodyKg;
+}
+export function writtenLoad(total, ex, { bodyKg = 0, smithBar = 0 } = {}) {
+  const t = total - (ex.bw || 0) * bodyKg;
+  return ex.load === 'side' ? (t - (ex.smith ? smithBar || 0 : BAR)) / 2 : t;
+}
+// [reps to failure, 1RM / load] from the meta-regression of Nuzzo et al. 2024 (90, 80 and 70 % of 1RM)
+const REPS = {
+  press: [[1, 1], [4, 1 / 0.9], [9, 1 / 0.8], [14, 1 / 0.7]],
+  legpress: [[1, 1], [9, 1 / 0.9], [13, 1 / 0.8], [19, 1 / 0.7]],
+  other: [[1, 1], [5, 1 / 0.9], [15, 1 / 0.7]],
+};
+export function repFactor(reps, table = 'other') {
+  const t = REPS[table]; let i = 1;
+  while (i < t.length - 1 && reps > t[i][0]) i++;
+  const [a, fa] = t[i - 1], [b, fb] = t[i];
+  return fa + (reps - a) / (b - a) * (fb - fa);
+}
+export const MAX_REPS = 15; // beyond this people differ too much for a 1RM estimate
+// 1RM in the lifter's own way of writing the weight. Reps in reserve count as reps that could have been done.
+export function e1rm(set, ex, ctx) {
+  return writtenLoad(totalLoad(set.kg, ex, ctx) * repFactor(set.reps + (set.rir || 0), ex.reps), ex, ctx);
+}
 // Curve through the published efficiency tiers (4, 10, 18.5, 29 sets = 1..4 x 2.05 %); square-root best fit
 export const growth = sets => Math.max(0, 1.764 * Math.sqrt(sets) - 1.48);
 export const HARD_RIR = 4;
@@ -133,19 +167,19 @@ export function volume(sets, exercises, from, to) {
   return v;
 }
 
-export function strengthHistory(sets, exId, exercises, bodyKg) {
+export function strengthHistory(sets, exId, exercises, ctx) {
   const best = {};
-  for (const s of sets) if (s.ex === exId && s.reps + s.rir <= 15) {
-    const v = e1rm(loadOf(s, exercises[exId], bodyKg), s.reps, s.rir);
+  for (const s of sets) if (s.ex === exId && s.reps + s.rir <= MAX_REPS) {
+    const v = e1rm(s, exercises[exId], ctx);
     if (v > 0) best[s.date] = Math.max(best[s.date] || 0, v);
   }
   return Object.keys(best).sort().map(d => [dayNum(d), best[d]]);
 }
 
 // Double progression: add reps until the top of the range, then add weight.
-export function nextTarget(sets, exId, ex, today) {
+export function nextTarget(sets, exId, ex, today, baseline) {
   const past = sets.filter(s => s.ex === exId && s.date < today);
-  if (!past.length) return null;
+  if (!past.length) return baseline ? { date: null, last: [], kg: baseline.kg, reps: baseline.reps } : null;
   const date = past.reduce((a, s) => s.date > a ? s.date : a, '');
   const last = past.filter(s => s.date === date);
   const top = last.reduce((a, s) => s.kg > a.kg || (s.kg === a.kg && s.reps > a.reps) ? s : a);
@@ -158,15 +192,15 @@ export function nextTarget(sets, exId, ex, today) {
 }
 
 // ---------- the analysis ----------
-const PACE = { gain: [0.25, 0.35, 0.5], hold: [-0.15, 0, 0.15], cut: [-1, -0.7, -0.4] }; // % of body weight per week
+export const PACE = { gain: [0.25, 0.35, 0.5], hold: [-0.15, 0, 0.15], cut: [-1, -0.7, -0.4] }; // % of body weight per week
 
-export function analyse({ days, sets, profile, exercises }, today) {
+export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
   const from = addDays(today, -27), yesterday = addDays(today, -1);
   const out = { today, findings: [], enough: {} };
   const add = (area, level, title, detail, action, src = []) => out.findings.push({ area, level, title, detail, action, src });
 
   const allKg = series(days, 'kg', '0000', today);
-  if (!allKg.length) return { ...out, empty: true };
+  if (!allKg.length || !profile) return { ...out, empty: true };
   const kgPts = series(days, 'kg', from, today), kgTrend = trend(kgPts);
   const weightOk = !!kgTrend && kgTrend.n >= 8 && kgTrend.span >= 13;
   const t0 = dayNum(today);
@@ -202,6 +236,8 @@ export function analyse({ days, sets, profile, exercises }, today) {
     tdee = (prior * a + obs * b) / (a + b); tdeeSe = Math.sqrt(1 / (a + b));
   }
   Object.assign(out, { tdee, tdeeSe, kcal, measured: weightOk && intakeOk });
+
+  const ctx = out.ctx = { bodyKg: kg, smithBar: profile.smithBar || 0 };
 
   // targets
   const [lo, mid, hi] = PACE[profile.mode];
@@ -262,7 +298,7 @@ export function analyse({ days, sets, profile, exercises }, today) {
     out.weekly = Object.fromEntries(Object.entries(v).map(([m, x]) => [m, x / weeks]));
     out.last7 = volume(sets, exercises, addDays(today, -6), today);
     const trained = Object.keys(MUSCLES).filter(m => out.weekly[m] > 0);
-    const low = Object.keys(MUSCLES).filter(m => m !== 'traps' && out.weekly[m] < 4);
+    const low = Object.keys(MUSCLES).filter(m => !['traps', 'forearms', 'adductors'].includes(m) && out.weekly[m] < 4);
     const high = trained.filter(m => out.weekly[m] > 20);
     const names = a => a.map(m => MUSCLES[m]).join(', ');
     if (low.length) add('volume', low.length > 5 ? 'bad' : 'warn', 'Зарим булчинд сет дутуу', `Долоо хоногт 4 сет хүрэхгүй: ${names(low)}.`, 'Нэг нэг хүнд сет нэмж 4 давуул. Бага volume гэхдээ үүнээс доош ороход өсөлт бараг илрэхгүй.', ['volume', 'single']);
@@ -273,11 +309,14 @@ export function analyse({ days, sets, profile, exercises }, today) {
     add('effort', rir <= 2 ? 'good' : rir <= 3 ? 'warn' : 'bad', rir <= 2 ? 'Intensity сайн' : 'Сетээ эрт зогсоож байна', `Дунджаар ${fmt(rir, 1)} давталт үлдээж байна (RIR).`,
       rir <= 2 ? (rir < 0.5 ? 'Том дасгал дээр 1 RIR үлдээвэл ядаргаа багасна, өсөлт бараг хэвээр.' : 'Хэвээр нь.') : 'Цөөн сеттэй тул сет бүрээ 0–2 RIR хүртэл хий.', ['effort', 'rir']);
 
-    // strength per exercise over six weeks
+    // strength per exercise: slope over the last twelve weeks
     out.strength = {};
     for (const id of new Set(recent.map(s => s.ex))) {
-      const h = strengthHistory(sets, id, exercises, kg).filter(x => x[0] >= t0 - 41), t = trend(h);
-      if (t && t.n >= 4 && t.span >= 14) out.strength[id] = { perWeek: t.slope * 7 / t.at(t0) * 100, se: t.se / 1.73 * 7 / t.at(t0) * 100, now: t.at(t0) };
+      const h = strengthHistory(sets, id, exercises, ctx).filter(x => x[0] >= t0 - 83), t = trend(h);
+      if (t && t.n >= 4 && t.span >= 14) {
+        const now = t.at(h.at(-1)[0]);
+        out.strength[id] = { now, slope: t.slope * 7, slopeSe: t.se / 1.73 * 7, perWeek: t.slope * 7 / now * 100, se: t.se / 1.73 * 7 / now * 100 };
+      }
     }
     const ids = Object.keys(out.strength);
     if (ids.length) {
@@ -287,7 +326,7 @@ export function analyse({ days, sets, profile, exercises }, today) {
       const many = stuckMuscles.some(m => out.weekly[m] > 18);
       add('progress', !stuck.length ? 'good' : up >= stuck.length ? 'warn' : 'bad',
         stuck.length ? 'Зарим дасгалд хүч нэмэгдсэн нь харагдахгүй байна' : 'Бүх дасгалд хүч нэмэгдэж байна',
-        stuck.length ? `Сүүлийн 6 долоо хоногт тодорхой өсөөгүй: ${stuck.map(i => exercises[i].name).join(', ')}.` : `${ids.length} дасгалын тооцоолсон 1RM өсөж байна.`,
+        stuck.length ? `Сүүлийн 12 долоо хоногт тодорхой өсөөгүй: ${stuck.map(i => exercises[i].name).join(', ')}.` : `${ids.length} дасгалын тооцоолсон 1RM өсөж байна.`,
         !stuck.length ? 'Хөтөлбөрөө битгий соль.'
           : base.length ? `Эхлээд үүнийг зас: ${base.map(f => f.title.toLowerCase()).join(', ')}. Тэгээд 2 долоо хоног хараад дасгалаа өөрчил.`
           : many ? 'Сет олон атал зогссон тул нэг долоо хоног сетээ хоёр дахин цөөл.' : 'Хоол, нойр, intensity дажгүй тул тэр булчинд долоо хоногт 1–2 сет нэм.', ['volume']);
@@ -315,13 +354,134 @@ export function analyse({ days, sets, profile, exercises }, today) {
       'Хэвлийн дасгал булчинг нь өсгөнө. Өөх нь голдуу нийт илчлэгийн дутагдлаар багасдаг.', ['spot', 'spot2']);
   }
 
+  out.lifts = lifts({ sets, exercises, profile, goals }, out, today);
+  out.rank = rank({ days, sets, profile, exercises }, out, today);
+
   if (steps.length >= 7) {
     out.steps = mean(steps);
     if (out.steps < 5000) add('steps', 'warn', 'Алхалт бага', `Өдөрт дунджаар ${Math.round(out.steps)} алхам.`, 'Өдөрт 2000 алхам нэм. Булчинд шууд нөлөөгүй ч эрүүл мэнд, илчлэгийн зарцуулалтад нэмэр.', ['steps']);
   }
-  const rank = { bad: 0, warn: 1, info: 2, good: 3 };
-  out.findings.sort((a, b) => rank[a.level] - rank[b.level]);
+  const order = { bad: 0, warn: 1, info: 2, good: 3 };
+  out.findings.sort((a, b) => order[a.level] - order[b.level]);
   return out;
+}
+
+// ---------- goals and the 100 kg club ----------
+export function defaultGoal(now, ex) {
+  if (ex.club) return [40, 60, 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 300, 350, 400].find(g => g > now) ?? Math.ceil(now / 50 + 1) * 50;
+  const step = now >= 40 ? 5 : 2.5;
+  return Math.ceil(now * 1.1 / step) * step;
+}
+// Weeks to a goal, from the measured slope. null = no gain measured yet, so no date is given.
+export function eta(goal, s) {
+  if (!s || s.slope <= s.slopeSe) return null;
+  const gap = goal - s.now; if (gap <= 0) return { weeks: 0, soonest: 0, latest: 0 };
+  const slow = s.slope - 1.28 * s.slopeSe;
+  return { weeks: gap / s.slope, soonest: gap / (s.slope + 1.28 * s.slopeSe), latest: slow > 0 ? gap / slow : null, far: gap / s.slope > 26 }; // far: gains slow down, a straight line stops being fair
+}
+
+function lifts({ sets, exercises, profile, goals }, a, today) {
+  const out = {}, base = profile.baseline || {};
+  for (const id of new Set([...sets.map(s => s.ex), ...Object.keys(base)])) {
+    const ex = exercises[id]; if (!ex) continue;
+    const h = strengthHistory(sets, id, exercises, a.ctx), recent = h.filter(x => x[0] >= dayNum(today) - 41).map(x => x[1]);
+    const start = base[id] ? e1rm({ rir: 0, ...base[id] }, ex, a.ctx) : h[0]?.[1];
+    const lifted = sets.filter(s => s.ex === id && s.reps >= 1 && s.date >= addDays(today, -41) && s.date <= today).map(s => s.kg);
+    const now = Math.max(a.strength?.[id]?.now ?? (recent.length ? Math.max(...recent) : h.at(-1)?.[1] ?? start), ...lifted); // the trend may lag behind a weight just lifted
+    if (!(now > 0)) continue;
+    const s = a.strength?.[id] && { ...a.strength[id], now };
+    const done = Math.max(0, ...sets.filter(s => s.ex === id && s.reps >= 1).map(s => s.kg), base[id]?.kg || 0); // heaviest really lifted
+    const goal = goals[id] || defaultGoal(Math.max(now, done), ex);
+    out[id] = { now, start, goal, custom: !!goals[id], done, best: Math.max(...h.map(x => x[1]), start),
+      status: done >= goal ? 'done' : now >= goal ? 'ready' : 'open', progress: clamp(now / goal, 0, 1), eta: eta(goal, s),
+      club: ex.club ? { status: done >= 100 ? 'done' : now >= 100 ? 'ready' : 'open', left: Math.max(0, 100 - now), eta: eta(100, s) } : null };
+  }
+  return out;
+}
+
+// ---------- rank ----------
+export const LEVELS = ['Чоно', 'Бар', 'Чөтгөр', 'Луу', 'Бурхан'];
+const PCT = [0, 1, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 99];
+// best lift / bodyweight^(2/3) at each percentile. OpenPowerlifting 2026-12-26: raw, drug-tested, age 18-39 or unknown, best per lifter
+const NORMS = {
+  m: { bench: [0, 3.04, 4.28, 4.84, 5.46, 5.89, 6.25, 6.58, 6.9, 7.25, 7.66, 8.26, 8.78, 9.85], squat: [0, 4.61, 6.43, 7.27, 8.18, 8.8, 9.3, 9.77, 10.24, 10.73, 11.32, 12.14, 12.83, 14.16], deadlift: [0, 5.87, 7.84, 8.69, 9.64, 10.26, 10.77, 11.25, 11.72, 12.23, 12.83, 13.67, 14.4, 15.87] },
+  f: { bench: [0, 1.8, 2.26, 2.53, 2.88, 3.14, 3.39, 3.62, 3.86, 4.13, 4.48, 4.99, 5.46, 6.5], squat: [0, 2.94, 4.04, 4.62, 5.32, 5.81, 6.24, 6.65, 7.05, 7.49, 8.01, 8.76, 9.41, 10.62], deadlift: [0, 4.18, 5.23, 5.81, 6.52, 7.04, 7.49, 7.91, 8.34, 8.81, 9.37, 10.16, 10.83, 12.1] },
+};
+const interp = (x, xs, ys) => {
+  if (x >= xs.at(-1)) return ys.at(-1);
+  const i = Math.max(1, xs.findIndex(v => v > x));
+  return ys[i - 1] + (x - xs[i - 1]) / (xs[i] - xs[i - 1]) * (ys[i] - ys[i - 1]);
+};
+export const percentile = (lift, kg, bodyKg, sex) => interp(Math.max(0, kg) / bodyKg ** (2 / 3), NORMS[sex][lift], PCT);
+// where each level starts. Our own cut points, not from a study.
+const CUTS = { strength: [0, 10, 35, 70, 95], muscle: [0, 5, 15, 30, 50], steady: [0, 40, 60, 80, 95] };
+const level = (value, cuts) => { // 0..5: whole part = level, rest = way to the next one
+  const i = cuts.findLastIndex(c => value >= c), next = cuts[i + 1] ?? 100;
+  return i + (next > cuts[i] ? clamp((value - cuts[i]) / (next - cuts[i]), 0, 0.999) : 0.999);
+};
+const named = score => ({ score, index: Math.floor(score), name: LEVELS[Math.floor(score)], next: LEVELS[Math.floor(score) + 1] ?? null, progress: score % 1 });
+
+function rank({ days, sets, profile, exercises }, a, today) {
+  const out = { lifts: {}, muscles: {} }, scores = [];
+  for (const id of ['bench', 'squat', 'deadlift']) {
+    const l = a.lifts[id]; if (!l) continue;
+    const pct = percentile(id, l.now, a.kg, profile.sex), s = level(pct, CUTS.strength), i = Math.floor(s);
+    out.lifts[id] = { ...named(s), pct, kgToNext: i < 4 ? Math.max(0, interp(CUTS.strength[i + 1], PCT, NORMS[profile.sex][id]) * a.kg ** (2 / 3) - l.now) : null };
+    scores.push(s);
+  }
+  if (scores.length) out.strength = named(mean(scores));
+  // each muscle: how many percent its own lifts have gained since the start. Goals cannot be used: they move up with the lift.
+  for (const m of Object.keys(MUSCLES)) {
+    const p = Object.keys(a.lifts).filter(id => exercises[id].direct.includes(m)).map(id => a.lifts[id].start > 0 ? (a.lifts[id].now / a.lifts[id].start - 1) * 100 : 0);
+    if (p.length) out.muscles[m] = { ...named(level(Math.max(0, mean(p)), CUTS.muscle)), pct: mean(p) };
+  }
+  const mus = Object.values(out.muscles); if (mus.length) out.muscle = { ...named(mean(mus.map(m => m.score))), pct: mean(mus.map(m => m.pct)) };
+  // steadiness over eight weeks: planned sessions done, and days with food logged
+  const first = [...sets.map(s => s.date), ...Object.keys(days)].sort()[0] || today, span = clamp(dayNum(today) - dayNum(first) + 1, 1, 56), since = addDays(today, 1 - span);
+  const planned = Object.keys(profile.plan?.days || {}).length || 3;
+  const trained = new Set(sets.filter(s => s.date >= since && s.date <= today).map(s => s.date)).size / Math.max(1, planned * span / 7);
+  const fed = Object.keys(days).filter(d => d >= since && d <= today && days[d].kcal > 0).length / span;
+  if (span >= 7) { const pct = clamp(trained, 0, 1) * 60 + clamp(fed, 0, 1) * 40; out.steady = { ...named(level(pct, CUTS.steady)), pct }; }
+  const parts = [[out.strength, 0.5], [out.muscle, 0.25], [out.steady, 0.25]].filter(x => x[0]);
+  if (parts.length) out.total = named(parts.reduce((s, [r, w]) => s + r.score * w, 0) / parts.reduce((s, [, w]) => s + w, 0));
+  return out;
+}
+
+// ---------- today ----------
+export const SESSIONS = { push: 'Push', pull: 'Pull', legs: 'Legs', upper: 'Upper', lower: 'Lower' };
+const two = ids => ids.split(' ').map(ex => ({ ex, sets: 2 }));
+export const DEFAULT_PLAN = {
+  days: { 1: 'push', 2: 'pull', 3: 'legs', 5: 'upper', 6: 'lower' }, // weekday, 0 = Sunday
+  sessions: {
+    push: two('bench smithincline fly dbpress cablelateral pushdown ohext'),
+    pull: two('pulldown widerow cablerow curl hammer supination'),
+    legs: two('squat legpress legext legcurl adduction smithcalf crunch'),
+    upper: two('smithincline pulldown fly cablerow cablelateral ohext curl'),
+    lower: two('sldl legpress legcurl legext adduction smithcalf crunch'),
+  },
+};
+const weekday = date => (dayNum(date) + 4) % 7;
+
+export function todayPlan({ sets, profile, exercises }, today) {
+  const plan = profile?.plan || DEFAULT_PLAN, session = plan.days[weekday(today)] || null, mine = sets.filter(s => s.date === today);
+  const items = (session ? plan.sessions[session] || [] : []).filter(i => exercises[i.ex]).map(i => ({
+    ...i, name: exercises[i.ex].name, done: mine.filter(s => s.ex === i.ex).length, target: nextTarget(sets, i.ex, exercises[i.ex], today, profile?.baseline?.[i.ex]) }));
+  let next = null;
+  for (let n = 1; n <= 7 && !next; n++) { const s = plan.days[weekday(addDays(today, n))]; if (s) next = { date: addDays(today, n), session: s }; }
+  return { session, items, current: items.find(i => i.done < i.sets) || null, setsDone: items.reduce((n, i) => n + Math.min(i.done, i.sets), 0), setsTotal: items.reduce((n, i) => n + i.sets, 0), next };
+}
+
+// The few numbers a lock screen can hold.
+export function widget(state, today) {
+  const a = analyse(state, today), t = todayPlan(state, today), d = state.days[today] || {};
+  const c = t.current?.target;
+  return {
+    date: today, session: t.session && SESSIONS[t.session], next: t.next && { date: t.next.date, session: SESSIONS[t.next.session] },
+    setsDone: t.setsDone, setsTotal: t.setsTotal, lift: t.current && { name: t.current.name, kg: c?.kg ?? null, reps: c?.reps ?? null },
+    kcalLeft: a.empty ? null : Math.round((a.targetKcal - (d.kcal || 0)) / 10) * 10, proteinLeft: a.empty ? null : Math.max(0, Math.round(a.proteinTarget[0] - (d.protein || 0))),
+    kg: a.empty ? null : Math.round(a.kg * 10) / 10, rank: a.rank?.total ? { name: a.rank.total.name, progress: Math.round(a.rank.total.progress * 100) / 100 } : null,
+    alert: a.empty ? null : a.findings.find(f => f.level === 'bad' || f.level === 'warn')?.title ?? null,
+  };
 }
 
 export function fmt(x, digits = 0, sign = false) {
@@ -371,7 +531,7 @@ function sleepByNight(starts, ends, kinds) {
 export function parseHealth(text) {
   const parts = {}; let cur = null;
   for (const line of text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('‹'))) { // ‹…› = template line left unfilled
-    const key = SECTION[line.toLowerCase().replace(/:$/, '')];
+    const name = line.toLowerCase().replace(/:$/, ''), key = Object.hasOwn(SECTION, name) && SECTION[name];
     if (key) cur = parts[key] = [];
     else if (cur) cur.push(line);
   }

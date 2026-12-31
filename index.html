@@ -3,21 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'">
-<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://*.workers.dev; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Garou">
+<meta name="format-detection" content="telephone=no">
 <meta name="robots" content="noindex">
 <title>Garou</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
+<link rel="preload" href="fonts/fira-xcond-800.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main id="view"></main>
 <nav id="nav" aria-label="Үндсэн цэс"></nav>
-<div id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="app.js"></script>
+<dialog id="sheet"><div id="panel"></div></dialog>
+<dialog id="moment"><div id="moment-body"></div></dialog>
+<div id="toast" role="status"><span></span><button type="button" hidden>Буцаах</button></div>
+<script type="module" src="ui.js"></script>
 </body>
 </html>
