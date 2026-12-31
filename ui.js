@@ -386,6 +386,14 @@ const shortcutGuide = on => `<p>Нэг л удаа үүсгэнэ. Эхлээд 
 <h3>Өөрөө ажилладаг болгох</h3><p>Shortcuts, <b>Automation</b>, <b>+</b>, <b>App</b>. Cronometer-ийг сонгоод <b>Is Closed</b>, <b>Run Immediately</b> гэж тэмдэглээд Garou shortcut-аа зааж өг. Хоолоо бүртгээд Cronometer-ийг хаах болгонд дата өөрөө орно.</p>
 <h3>Сервергүй бол</h3><p>Get Contents of URL-ийн оронд <b>Copy to Clipboard</b> нэм. Shortcut-аа ажиллуулаад «Бүх хэмжилт» хуудасны «Хуулсан датаг оруулах»-ыг дар.</p>`;
 
+// The connect QR opens Safari, but the installed app has its own storage: Safari only hands the code over. The part after # is never sent to a server.
+const code = decodeURIComponent(location.hash).match(/^#(https:\/\/[^\s~]+)~([\w-]{43})$/)?.slice(1).join(' ');
+if (code) history.replaceState(null, '', location.pathname);
+const handOver = () => `<header class="hello">${moon(0.62)}<h1>Garou</h1><p>Холбох кодоо хуулаад Home Screen дээрх Garou аппдаа тавина.</p></header>
+  ${btn('copy', 'Код хуулах', { cls: 'main', v: 'code' })}
+  <ol><li>Garou-г суулгаагүй бол эхлээд Safari-ийн Share, <b>Add to Home Screen</b>-ийг дар.</li><li>Home Screen дээрх <b>Garou</b> icon-оос аппаа нээ.</li><li><b>Серверээс татах</b>-ыг нээгээд «Серверийн хаяг» дээр кодоо тавь. Token-ыг хоосон орхино.</li><li><b>Холбох</b>-ыг дар.</li></ol>
+  <p class="dim">Код нь нууц үг шиг, хүнд бүү өг.</p>`;
+
 function start() {
   return `<header class="hello">${moon(0.62)}<h1>Garou</h1><p>Өнөөдөр юу өргөх, юу идэхийг датанаас чинь бодож хэлнэ.</p></header>
   ${form('start', `${choice('start', 'sex', 'Хүйс', 'm', [['m', 'Эрэгтэй'], ['f', 'Эмэгтэй']])}<div class="two">${field('start', 'born', 'Төрсөн он', '', 'inputmode="numeric"')}${field('start', 'height', 'Өндөр, см', '')}${field('start', 'kg', 'Одоогийн жин, кг', '')}${field('start', 'goalKg', 'Хүрэх жин, кг', '')}</div>${choice('start', 'mode', 'Одоо юунд анхаарах вэ?', 'gain', MODE)}${save('Эхлэх')}`)}
@@ -397,9 +405,9 @@ function start() {
 const TABS = { today: ['Өнөөдөр', I.today], body: ['Бие', I.body], power: ['Хүч', I.power], coach: ['Зөвлөгч', I.coach], book: ['Дэвтэр', I.book] };
 function render() {
   read(); moons = 0;
-  document.body.classList.toggle('new', !s.profile);
-  morph($('#view'), s.profile ? views[tab]() : start());
-  morph($('#nav'), s.profile ? Object.entries(TABS).map(([k, [n, i]]) => `<button type="button" data-a="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(i)}<span>${n}</span></button>`).join('') : '');
+  document.body.classList.toggle('new', !s.profile || !!code);
+  morph($('#view'), code ? handOver() : s.profile ? views[tab]() : start());
+  morph($('#nav'), s.profile && !code ? Object.entries(TABS).map(([k, [n, i]]) => `<button type="button" data-a="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(i)}<span>${n}</span></button>`).join('') : '');
   const box = $('#sheet'), top = stack.at(-1);
   if (top && s.profile) {
     morph($('#panel'), `<div data-key="${esc(top.join('|'))}">${sheets[top[0]](top[1])}</div>`);
@@ -565,7 +573,7 @@ const acts = {
   sync() { S.sync(); },
   disconnect() { if (confirm('Серверээс салгах уу? Утсан дээрх дата хэвээр үлдэнэ.')) { S.disconnect(); keys = null; } },
   async tokens() { try { keys = await S.tokens(); render(); } catch (e) { toast(e.message); } },
-  async copy(v) { try { await navigator.clipboard.writeText(v === 'tpl' ? TEMPLATE : keys[v.slice(4)]); toast('Хууллаа.'); } catch { toast('Хуулж чадсангүй. Текст дээр удаан дараад хуул.'); } },
+  async copy(v) { try { await navigator.clipboard.writeText(v === 'tpl' ? TEMPLATE : v === 'code' ? code : keys[v.slice(4)]); toast('Хууллаа.'); } catch { toast('Хуулж чадсангүй. Текст дээр удаан дараад хуул.'); } },
   async paste() {
     try { const { days, count } = S.importHealth(await navigator.clipboard.readText()); toast(`${Object.keys(days).length} өдрийн ${count} утга орлоо.`); }
     catch (e) { toast(e.name === 'NotAllowedError' ? 'Дахин дараад гарч ирэх Paste-ийг зөвшөөр.' : e.message); }
