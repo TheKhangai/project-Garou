@@ -10,7 +10,8 @@ import plistlib, sys, uuid
 
 DAYS = '7'
 # only what the scale, Cronometer and the phone write: iOS shows a "No Samples Found" alert on every run for a type without data
-TYPES = [('Weight', False), ('Body Fat Percentage', False), ('Steps', True), ('Dietary Energy', True), ('Protein', True)]
+# stored names, not the labels the app shows: "Dietary Energy" is stored as "Dietary Calories" and finds nothing under its label
+TYPES = [('Weight', False), ('Body Fat Percentage', False), ('Steps', True), ('Dietary Calories', True), ('Protein', True), ('Carbohydrates', True), ('Total Fat', True)]
 uid = lambda: str(uuid.uuid5(uuid.NAMESPACE_URL, f'health-{len(actions)}')).upper()
 actions = []
 

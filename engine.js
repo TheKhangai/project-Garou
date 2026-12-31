@@ -65,6 +65,8 @@ export const SOURCES = {
   freq: ['Schoenfeld et al. 2019, J Sports Sci', '25 судалгаа. Нийт сет ижил бол долоо хоногт хэдэн удаа хуваах нь булчинд бараг хамаагүй.', 'https://doi.org/10.1080/02640414.2018.1555906'],
   rest: ['Singer et al. 2024, Front Sports Act Living', '9 судалгаа. Сет хооронд 60 секундээс илүү амрах нь бага зэрэг дээр, 90 секундээс цааш ялгаа илрээгүй.', 'https://doi.org/10.3389/fspor.2024.1429789'],
   protein: ['Morton et al. 2018, Br J Sports Med', '49 судалгаа, 1863 хүн. Өдөрт 1.6 г/кг-аас дээш уураг нэмэлт ашиг өгөөгүй.', 'https://doi.org/10.1136/bjsports-2017-097608'],
+  macro: ['Iraki et al. 2019, Sports', 'Тойм. Массын үед уураг 1.6–2.2 г/кг, өөх тос 0.5–1.5 г/кг, үлдсэн илчлэгийг нүүрс уснаас (3–5 г/кг-аас доошгүй).', 'https://doi.org/10.3390/sports7070154'],
+  carbs: ['Henselmans et al. 2022, Nutrients', '49 судалгааны тойм. Хоол идсэн үед нэг булчинд 10 хүртэл сетийн дасгалд нүүрс ус нэмэх нь ихэвчлэн гүйцэтгэлийг өөрчлөөгүй. Үүнээс урт дасгалд тусалж болно.', 'https://doi.org/10.3390/nu14040856'],
   surplus: ['Iraki et al. 2019, Sports', 'Тойм. Массын үед жинг долоо хоногт 0.25–0.5%-иар нэмэх, уураг 1.6–2.2 г/кг.', 'https://doi.org/10.3390/sports7070154'],
   bigsurplus: ['Helms et al. 2023, Sports Med Open', '17 хүн. Жин хурдан нэмэх нь булчингаас илүү өөх нэмдэг.', 'https://doi.org/10.1186/s40798-023-00651-y'],
   deficit: ['Murphy & Koehler 2022, Scand J Med Sci Sports', 'Мета-анализ. Өдөрт 500 ккал орчим дутвал булчин нэмэгдэхээ больдог, хүч нэмэгдсээр байдаг.', 'https://doi.org/10.1111/sms.14075'],
@@ -201,6 +203,19 @@ export function nextTarget(sets, exId, ex, today, baseline) {
 }
 
 // ---------- the analysis ----------
+// Food split: protein and fat by body weight, everything left goes to carbs. Grams per pound, the way lifters say it.
+export const MACRO = { p: 0.8, f: 0.3 }, LB = 2.20462;
+export function macros(kg, kcal, { p, f } = MACRO) {
+  const protein = p * LB * kg, oil = f * LB * kg;
+  return { protein, oil, carbs: Math.max(0, (kcal - 4 * protein - 9 * oil) / 4) };
+}
+// An example plate for the next meal out of what is left today: boiled rice 28 g carbs and 2.7 g protein, cooked chicken breast 31 g protein per 100 g (USDA)
+export function plate(left, hour) {
+  const share = 1 / (hour < 11 ? 4 : hour < 15 ? 3 : hour < 19 ? 2 : 1), ten = x => Math.round(x / 10) * 10;
+  const rice = Math.min(500, ten(Math.max(0, left.carbs) * share / 0.28)), chicken = Math.min(250, ten(Math.max(0, left.protein * share - rice * 0.027) / 0.31)); // no more than one sitting holds
+  return { rice, chicken };
+}
+
 export const PACE = { gain: [0.25, 0.35, 0.5], hold: [-0.15, 0, 0.15], cut: [-1, -0.7, -0.4] }; // % of body weight per week
 
 export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
@@ -253,7 +268,8 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
   let targetKcal = tdee + mid / 100 * kg / 7 * rho;
   if (profile.mode === 'cut') targetKcal = Math.max(targetKcal, tdee - 500, bmr(p));
   out.targetKcal = targetKcal;
-  out.proteinTarget = [1.6 * kg, 2.2 * kg];
+  out.macro = macros(kg, targetKcal, profile.macro);
+  out.proteinTarget = [out.macro.protein, Math.max(2.2 * kg, out.macro.protein)];
 
   // pace and projection
   if (weightOk) { out.pace = kgTrend.slope * 7 / kg * 100; out.paceSe = kgTrend.se * 7 / kg * 100; }
@@ -288,7 +304,16 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
     const g = mean(prot), r = g / kg; out.protein = g;
     add('protein', r >= 1.55 ? 'good' : r >= 1.2 ? 'warn' : 'bad', r >= 1.55 ? 'Уураг хангалттай' : 'Уураг дутуу',
       `Өдөрт ${Math.round(g)} г, жингийн кг тутамд ${fmt(r, 1)} г.`,
-      r >= 1.55 ? (r > 2.4 ? 'Үүнээс ихийг идэх нь булчинд нэмэр болохгүй.' : 'Хэвээр нь.') : `Өдөрт ${Math.round(1.6 * kg - g)} г нэмж ${Math.round(1.6 * kg)} г-д хүргэ.`, ['protein']);
+      r > 2.4 ? 'Үүнээс ихийг идэх нь булчинд нэмэр болохгүй.' : g >= out.macro.protein * 0.95 ? 'Хэвээр нь.' : `Өдөрт ${Math.round(out.macro.protein - g)} г нэмж ${Math.round(out.macro.protein)} г-д хүргэ.`, ['protein']);
+  }
+
+  // the lifter's own split: fat above its share is carbs not eaten
+  const intake = key => series(days, key, addDays(today, -14), yesterday).map(x => x[1]), oils = intake('oil'), carbs = intake('carbs');
+  if (oils.length >= 4 && carbs.length >= 4) {
+    const o = out.oil = mean(oils), c = out.carbs = mean(carbs), T = out.macro, facts = `Дунджаар ${Math.round(c)} г нүүрс ус, ${Math.round(o)} г өөх тос. Зорилт ${Math.round(T.carbs)} ба ${Math.round(T.oil)} г.`;
+    if (o < 0.5 * kg) add('macro', 'warn', 'Өөх тос хэт бага', facts, `Өдөрт ${Math.round(T.oil - o)} г нэм: өндөг, самар, загас.`, ['macro']);
+    else if (o > T.oil * 1.3 && c < T.carbs * 0.95) add('macro', 'warn', 'Өөх тос нүүрс усны оронд орж байна', facts, `Өөх тосноос ${Math.round(o - T.oil)} г хасаад нүүрс ус ${Math.round((o - T.oil) * 9 / 4)} г нэм. Илчлэг хэвээр үлдэнэ.`, ['macro', 'carbs']);
+    else add('macro', 'good', 'Нүүрс ус, өөх тосны хуваарь зөв', facts, 'Хэвээр нь.', ['macro']);
   }
 
   const slp = series(days, 'sleep', addDays(today, -13), today).map(x => x[1]);
@@ -563,7 +588,7 @@ export function widget(state, today) {
   return {
     date: today, session: t.session && SESSIONS[t.session], next: t.next && { date: t.next.date, session: SESSIONS[t.next.session] },
     setsDone: t.setsDone, setsTotal: t.setsTotal, lift: t.current && { name: t.current.name, kg: c?.kg ?? null, reps: c?.reps ?? null },
-    kcalLeft: a.empty ? null : Math.round((a.targetKcal - (d.kcal || 0)) / 10) * 10, proteinLeft: a.empty ? null : Math.max(0, Math.round(a.proteinTarget[0] - (d.protein || 0))),
+    kcalLeft: a.empty ? null : Math.round((a.targetKcal - (d.kcal || 0)) / 10) * 10, proteinLeft: a.empty ? null : Math.max(0, Math.round(a.macro.protein - (d.protein || 0))), carbsLeft: a.empty ? null : Math.max(0, Math.round(a.macro.carbs - (d.carbs || 0))),
     kg: a.empty ? null : Math.round(a.kg * 10) / 10, rank: a.rank?.total ? { name: a.rank.total.name, progress: Math.round(a.rank.total.progress * 100) / 100 } : null,
     alert: a.empty ? null : a.findings.find(f => f.level === 'bad' || f.level === 'warn')?.title ?? null,
   };
@@ -575,9 +600,9 @@ export function fmt(x, digits = 0, sign = false) {
 }
 
 // ---------- import ----------
-export const LIMITS = { kg: [25, 300], fat: [3, 70], waist: [40, 200], kcal: [0, 12000], protein: [0, 600], steps: [0, 100000], sleep: [0.5, 20] };
-const SECTION = { weight: 'kg', fat: 'fat', waist: 'waist', kcal: 'kcal', protein: 'protein', steps: 'steps', sleep: 'sleep' };
-const SUMMED = new Set(['kcal', 'protein', 'steps']);
+export const LIMITS = { kg: [25, 300], fat: [3, 70], waist: [40, 200], kcal: [0, 12000], protein: [0, 600], carbs: [0, 1500], oil: [0, 500], steps: [0, 100000], sleep: [0.5, 20] };
+const SECTION = { weight: 'kg', fat: 'fat', waist: 'waist', kcal: 'kcal', protein: 'protein', carbs: 'carbs', oil: 'oil', steps: 'steps', sleep: 'sleep' };
+export const SUMMED = new Set(['kcal', 'protein', 'carbs', 'oil', 'steps']);
 
 export function number(text, whole = false) {
   let s = String(text).replace(/[\s\u00a0\u202f]/g, '').match(/-?[\d.,]+/)?.[0];
@@ -614,7 +639,7 @@ function sleepByNight(starts, ends, kinds) {
 
 // Text made by the iOS Shortcut: a section name, then all dates, then all values.
 // Columns from shortcut/build.py: the n-th line of each belongs to the n-th sample. Rewritten as the sections below.
-const TYPE = [[/diet|consumed/i, 'KCAL'], [/protein/i, 'PROTEIN'], [/step/i, 'STEPS'], [/fat/i, 'FAT'], [/waist/i, 'WAIST'], [/weight|body mass$/i, 'WEIGHT']];
+const TYPE = [[/carb/i, 'CARBS'], [/total.*fat|fat.*total|dietary fat/i, 'OIL'], [/diet|consumed/i, 'KCAL'], [/protein/i, 'PROTEIN'], [/step/i, 'STEPS'], [/fat/i, 'FAT'], [/waist/i, 'WAIST'], [/weight|body mass$/i, 'WEIGHT']];
 function columns(text) {
   const col = {}; let cur;
   for (const l of text.replace(/\r/g, '').trim().split('\n')) l.startsWith('@@') ? cur = col[l.trim()] = [] : cur?.push(l.trim());
@@ -666,11 +691,11 @@ export function parseHealth(text) {
 export function parseCronometer(text) {
   const rows = text.replace(/^\ufeff/, '').split(/\r?\n/).filter(Boolean).map(l => [...l.matchAll(/("(?:[^"]|"")*"|[^,]*)(?:,|$)/g)].map(m => m[1].replace(/^"|"$/g, '')));
   const head = rows.shift() || [], at = re => head.findIndex(h => re.test(h));
-  const d = at(/^(date|day)$/i), k = at(/^energy \(kcal\)/i), p = at(/^protein \(g\)/i);
+  const d = at(/^(date|day)$/i), k = at(/^energy \(kcal\)/i), p = at(/^protein \(g\)/i), c = at(/^carbs \(g\)/i), o = at(/^fat \(g\)/i);
   if (d < 0 || k < 0 || p < 0) throw new Error('Cronometer-ийн Daily Nutrition CSV биш байна.');
   const sum = {};
-  for (const r of rows) if (/^\d{4}-\d\d-\d\d$/.test(r[d])) { const s = sum[r[d]] ||= [0, 0]; s[0] += Number(r[k]) || 0; s[1] += Number(r[p]) || 0; }
+  for (const r of rows) if (/^\d{4}-\d\d-\d\d$/.test(r[d])) { const s = sum[r[d]] ||= [0, 0, 0, 0]; [k, p, c, o].forEach((x, i) => { s[i] += Number(r[x]) || 0; }); }
   const days = {}; let count = 0;
-  for (const [date, [kc, pr]] of Object.entries(sum)) if (kc > 0) count += put(days, date, 'kcal', kc) + put(days, date, 'protein', pr);
+  for (const [date, [kc, pr, cb, fa]] of Object.entries(sum)) if (kc > 0) count += put(days, date, 'kcal', kc) + put(days, date, 'protein', pr) + (c < 0 ? 0 : put(days, date, 'carbs', cb)) + (o < 0 ? 0 : put(days, date, 'oil', fa));
   return { days, count };
 }

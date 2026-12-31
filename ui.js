@@ -84,7 +84,7 @@ function wolf(k, { art = 'howl', blood = false, label = '', cls = '' } = {}) {
 
 const WORD = { good: 'Сайн', warn: 'Анхаар', bad: 'Зас', info: 'Мэдээлэл' };
 const MARK = { good: '<path d="m7 12.500 3.500 3.500L17 8.500"/>', warn: '<path d="M12 7v6.500M12 16.800v.2"/>', bad: '<path d="m8 8 8 8M16 8l-8 8"/>', info: '<path d="M12 11v6M12 7.500v.2"/>' };
-const finding = f => `<article class="finding ${f.level}"><i role="img" aria-label="${WORD[f.level]}">${icon(MARK[f.level])}</i><div><h3>${esc(f.title)}</h3><p>${esc(f.detail)}</p><p class="do">${esc(f.action)}</p>${f.src.length ? `<p class="cite">${f.src.map(i => `<a href="${esc(SOURCES[i][2])}" target="_blank" rel="noopener">${esc(SOURCES[i][0].split(',')[0])}</a>`).join('')}</p>` : ''}</div></article>`;
+const finding = (f, extra = '') => `<article class="finding ${f.level}"><i role="img" aria-label="${WORD[f.level]}">${icon(MARK[f.level])}</i><div><h3>${esc(f.title)}</h3><p class="do">${esc(f.action)}</p>${extra}<details class="why"><summary>Яагаад?</summary><p>${esc(f.detail)}</p>${f.src.length ? `<p class="cite">${f.src.map(i => `<a href="${esc(SOURCES[i][2])}" target="_blank" rel="noopener">${esc(SOURCES[i][0].split(',')[0])}</a>`).join('')}</p>` : ''}</details></div></article>`;
 
 // Line chart, x = day number. One lightness per role instead of hues: every chart here has one subject.
 const charts = {};
@@ -193,13 +193,26 @@ const clock = () => { const left = REST - Math.floor((Date.now() - ui.rest) / 10
 
 const gear = () => btn('open', icon(I.gear), { cls: 'plain gear', v: 'settings', label: 'Тохиргоо' });
 
-const ring = (c, name, v, goal, text) => { const f = Math.min(1, (v || 0) / goal); return `<button type="button" class="ring ${c}" data-a="open" data-v="day" aria-label="${name}: ${v ? text : 'оруулаагүй'}, зорилт ${fmt(goal)}"><svg viewBox="0 0 72 72" aria-hidden="true"><circle cx="36" cy="36" r="31"/>${f > 0 ? `<circle class="on" cx="36" cy="36" r="31" pathLength="100" stroke-dasharray="${fmt(f * 100, 1)} 100"/>` : ''}</svg><b class="num">${v ? text : '–'}</b><span>${name}</span><small>/ ${fmt(goal)}</small></button>`; };
+// The day's food as three columns: the width is the share of the day's kcal, the height is how much of it is eaten. Filled from the ground up, like the wolf.
+const MACROS = [['carbs', 'Нүүрс ус', 'amber', 4], ['protein', 'Уураг', 'red', 4], ['oil', 'Өөх тос', 'blue', 9]];
+const tube = (id, w, H, h) => `<clipPath id="${id}"><rect width="${fmt(w, 1)}" height="${H}" rx="14"/></clipPath><g clip-path="url(#${id})"><rect class="track" width="${fmt(w, 1)}" height="${H}"/><rect class="fill" y="${fmt(H - h, 1)}" width="${fmt(w, 1)}" height="${fmt(h, 1)}"/></g>`;
+function columns(d) {
+  const W = 326, H = 128, gap = 6, min = 78, all = MACROS.reduce((t, [k, , , e]) => t + a.macro[k] * e, 0), room = W - 2 * gap - 3 * min;
+  let x = 0;
+  return `<svg class="cols" viewBox="0 0 ${W} ${H + 22}" aria-hidden="true">${MACROS.map(([k, name, c, e]) => {
+    const w = min + room * a.macro[k] * e / all, f = Math.min(1, (d[k] || 0) / a.macro[k]), h = f * H, at = x; x += w + gap;
+    return `<g class="${c}"><text class="name" x="${fmt(at + 2, 1)}" y="13">${name}</text><g transform="translate(${fmt(at, 1)} 22)">${tube(`m-${k}`, w, H, h)}<text class="n" x="11" y="${H - 28}">${Number.isFinite(d[k]) ? fmt(d[k]) : '–'}</text><text class="of" x="11" y="${H - 11}">/ ${fmt(a.macro[k])} г</text></g></g>`; }).join('')}</svg>`;
+}
+const mini = (c, name, v, goal, text) => `<div class="${c}"><p><b>${name}</b><span>${v ? text : '–'}<small> / ${fmt(goal)}</small></span></p>${bar((v || 0) / goal, `${name} ${v ? text : 'оруулаагүй'}`)}</div>`;
 function food() {
   if (a.empty) return '';
-  const d = s.days[today] || {}, K = tens(a.targetKcal), P = Math.round(a.proteinTarget[0]), k = K - (d.kcal || 0), p = P - Math.round(d.protein || 0);
-  const left = [k > 0 && `${fmt(k)} ккал`, p > 0 && `${fmt(p)} г уураг`].filter(Boolean);
-  return `<section><h2 class="head">Өнөөдрийн хэмжээ${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2><div class="rings">${ring('amber', 'Ккал', d.kcal, K, fmt(d.kcal))}${ring('red', 'Уураг, г', d.protein, P, fmt(d.protein))}${ring('green', 'Алхам', d.steps, 5000, d.steps >= 10000 ? `${fmt(d.steps / 1000)}к` : fmt(d.steps))}${ring('violet', 'Нойр, цаг', d.sleep, 7, n2(d.sleep))}</div>
-  <p class="say">${left.length ? `Өнөөдөр дахиад <b>${left.join(', ')}</b> идвэл зорилтдоо хүрнэ.` : k < -200 ? `Илчлэг зорилтоос <b>${fmt(-k)} ккал</b> илүү гарсан.` : 'Өнөөдрийн хоолны зорилт биелсэн.'}</p></section>`;
+  const d = s.days[today] || {}, K = tens(a.targetKcal), left = K - (d.kcal || 0), over = left < 0, P = E.plate({ carbs: a.macro.carbs - (d.carbs || 0), protein: a.macro.protein - (d.protein || 0) }, new Date().getHours());
+  const eat = [P.rice >= 30 && `${P.rice} г чанасан будаа`, P.chicken >= 30 && `${P.chicken} г тахианы цээж`].filter(Boolean), old = S.healthAt() && !Object.keys(s.days).some(x => x > addDays(today, -8) && Number.isFinite(s.days[x].carbs));
+  return `<section class="food"><h2 class="head">Өнөөдрийн хоол${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2>
+  <p class="left"><b class="num">${fmt(Math.abs(left))}</b><span>ккал ${over ? 'илүү' : 'үлдсэн'}<small>${fmt(d.kcal || 0)} / ${fmt(K)}</small></span></p>
+  <button type="button" class="cols-btn" data-a="open" data-v="day" aria-label="${MACROS.map(([k, n]) => `${n} ${fmt(d[k] || 0)} / ${fmt(a.macro[k])} г`).join(', ')}">${columns(d)}</button>
+  ${old ? `<p class="say">Хоолны дата Health-ээс ирэхгүй байна. Хуучин Shortcut-ыг шинээр сольсноор ирнэ.</p>${btn('open', 'Shortcut-аа шинэчлэх', { v: 'phone' })}` : eat.length && !over ? `<p class="say">Дараагийн хоолондоо жишээ нь: <b>${eat.join(', ')}</b>.</p>` : `<p class="say">${over && left < -200 ? 'Өнөөдөр зорилтоосоо давсан. Маргааш хэвийн хэмжээндээ буц, нөхөж хасах хэрэггүй.' : 'Өнөөдрийн хоолны зорилт биелсэн.'}</p>`}
+  <div class="minis">${mini('green', 'Алхам', d.steps, 5000, fmt(d.steps))}${mini('violet', 'Нойр, цаг', d.sleep, 7, n2(d.sleep))}</div></section>`;
 }
 // Monday to Sunday: what is planned and what is done
 function week() {
@@ -218,6 +231,7 @@ function checkin() {
 }
 const missing = f => f.area === 'data' || f.area === 'volume' && !s.sets.some(x => x.date > addDays(today, -28)); // no fault of the lifter: shown as progress, not as a warning
 function worst() {
+  const plan = review().items.find(x => x.level === 'bad'); if (plan) return `<section><h2 class="head">Эхлээд үүнийг зас</h2>${change(plan, review().items.findIndex(x => x.title === plan.title))}</section>`; // one thing at a time, and the one a tap can fix comes first
   const f = a.findings.filter(x => !missing(x)).sort((x, y) => (y.level === 'bad') - (x.level === 'bad')).find(x => x.level === 'bad' || x.level === 'warn');
   return f ? `<section><h2 class="head">Эхлээд үүнийг зас</h2>${finding(f)}</section>` : '';
 }
@@ -231,17 +245,28 @@ function learning() { // how far the data is from numbers that are really the li
 }
 
 const review = () => E.reviewPlan(planOf(), s.exercises);
-const change = (f, n) => finding(f).replace('</div></article>', `${f.change ? btn('fixplan', f.change.label, { v: String(n) }) : ''}</div></article>`);
+const change = (f, n) => finding(f, f.change ? btn('fixplan', f.change.label, { v: String(n) }) : '');
 function planPanel() {
   const r = review(); if (!r.items.length) return '';
   const order = { bad: 0, warn: 1, info: 2, good: 3 }, items = r.items.map((f, n) => [f, n]).sort((x, y) => order[x[0].level] - order[y[0].level]), todo = items.filter(([f]) => f.level !== 'good');
   return `<section><h2 class="head">Хөтөлбөрийн шинжилгээ</h2>${items.filter(([f]) => f.level === 'good').map(([f, n]) => change(f, n)).join('')}${todo.map(([f, n]) => change(f, n)).join('')}
   <details class="more"><summary>Булчин бүрийн төлөвлөсөн сет</summary><ul class="muscles">${Object.keys(MUSCLES).map(m => `<li><i class="sw t3 ${GROUP[m] || ''}"></i>${MUSCLES[m]}<b>${fmt(r.weekly[m], 1).replace('.0', '')} сет</b></li>`).join('')}</ul><p class="dim">Долоо хоногт. Туслах булчинд хагас сет тооцсон. ${r.days.map(d => `${SESSIONS[d.session]} ${d.minutes} мин`).join(', ')} орчим.</p></details></section>`;
 }
-function planAlert() {
-  const f = review().items.find(x => x.level === 'bad');
-  return f ? `<section><h2 class="head">Хөтөлбөрөө зас</h2>${change(f, review().items.findIndex(x => x.title === f.title))}</section>` : '';
-}
+
+const TREND = { kcal: 'Илчлэг', macro: 'Хоол', fat: 'Өөх', waist: 'Бүсэлхий', sleep: 'Нойр' };
+const past = (key, n) => pts(key, n).filter(p => p[0] < dayNum(today)); // today is not over yet
+const trends = {
+  kcal: () => `<div class="trio"><p><b class="num">${tens(a.targetKcal)}</b><small>идэх зорилт</small></p><p><b class="num">${a.kcal ? tens(a.kcal) : '–'}</b><small>идсэн дундаж</small></p><p><b class="num">${tens(a.tdee)}</b><small>зарцуулалт ±${tens(a.tdeeSe)}</small></p></div>
+    ${past('kcal', 30).length < 2 ? '' : chart('kcal', [{ name: 'Идсэн', pts: past('kcal', 30) }], { ref: ['Зарцуулалт', a.tdee], digits: 0, u: ' ккал', c: 'amber' })}<p class="dim">${a.measured ? 'Зарцуулалтыг чиний жин, хоолноос тооцов.' : 'Дата хүрэлцэхгүй тул зарцуулалт одоогоор томьёоны таамаг.'}${a.skippedDays ? ` Дутуу бүртгэсэн ${a.skippedDays} өдрийг тооцоогүй.` : ''}</p>`,
+  macro: () => `<div class="macro-rows">${MACROS.map(([k, n, c]) => `<div class="${c}"><p><b>${n}</b><span>${a[k] ? `<b class="num">${fmt(a[k])}</b> ` : ''}/ ${fmt(a.macro[k])} г</span></p>${bar((a[k] || 0) / a.macro[k], `${n}, дундаж ${fmt(a[k] || 0)} г`)}</div>`).join('')}</div>
+    <p class="dim">Сүүлийн 14 хоногийн дундаж. Уураг ${n2(MAC().p)} г/lb, өөх тос ${n2(MAC().f)} г/lb, үлдсэн нь нүүрс ус.</p>${btn('open', 'Хуваарь өөрчлөх', { cls: 'link', v: 'goal' })}${past('carbs', 30).length > 1 ? chart('carbs', [{ name: 'Нүүрс ус', pts: past('carbs', 30) }], { ref: ['Зорилт', a.macro.carbs], digits: 0, u: ' г', c: 'amber' }) : ''}${past('protein', 30).length > 1 ? chart('prot', [{ name: 'Уураг', pts: past('protein', 30) }], { ref: ['Зорилт', a.macro.protein], digits: 0, u: ' г', c: 'red' }) : ''}`,
+  fat: comp => `${a.fatFrom === 'guess' ? '' : `<div class="duo"><p><b class="num">${fmt(a.leanKg, 1)}</b><small>кг өөхгүй жин</small></p><p><b class="num">${fmt(a.fatKg, 1)}</b><small>кг өөх, ${fmt(a.fatPct)}%</small></p></div>`}
+    ${comp.length > 1 ? chart('lean', [{ name: 'Өөхгүй жин', pts: smooth(comp.map(c => [c[0], c[1] * (1 - c[2] / 100)])) }], { u: ' кг', c: 'green' }) + chart('fat', [{ name: 'Өөх', pts: smooth(comp.map(c => [c[0], c[1] * c[2] / 100])) }], { u: ' кг', c: 'amber' }) : ''}
+    <p class="dim">${{ scale: `Гэрийн жин өөхийг нарийн хэмжиж чаддаггүй: ±${fmt(a.kg * 0.021, 1)} кг-аас бага өөрчлөлтийг бүү тоо.`, waist: 'Бүсэлхий, өндрөөс чинь тооцсон ойролцоо тоо.', guess: 'Жингийн апп дээрх өөхний хувь, эсвэл бүсэлхийгээ нэг оруулбал энд гарна.' }[a.fatFrom]}</p>`,
+  waist: () => { const w = pts('waist', 180); return w.length ? `<p class="fact"><b class="num">${fmt(a.waist ?? w.at(-1)[1], 1)}</b> см${a.waistChange != null ? `, 4 долоо хоногт ${fmt(a.waistChange, 1, true)}` : ''}</p>${w.length > 1 ? chart('waist', [{ name: 'Бүсэлхий', pts: w }], { u: ' см', c: 'amber' }) : ''}` : '<p class="dim">Долоо хоногт нэг өглөө хүйсний түвшинд хэмж. Хэвлийн өөх буурч байгааг хамгийн хялбар ингэж мэднэ.</p>'; },
+  sleep: () => { const p = pts('sleep', 30); return p.length > 1 ? chart('sleep', [{ name: 'Нойр', pts: p }], { ref: ['Зорилт', 7], u: ' цаг', c: 'violet' }) : '<p class="dim">Хоёр шөнийн нойроо оруулбал график гарна.</p>'; },
+};
+const MAC = () => s.profile.macro || E.MACRO;
 
 const views = {
   today() {
@@ -253,7 +278,7 @@ const views = {
       const missed = [0, 1, 2, 3, 4, 5].map(i => addDays(mon, i)).filter(d => d < today && planOf().days[weekday(d)] && !s.sets.some(x => x.date === d)), late = s.sets.some(x => x.date < mon) && missed.length && done < Object.keys(planOf().days).filter(k => (+k + 6) % 7 < (weekday(today) + 6) % 7).length ? planOf().days[weekday(missed.at(-1))] : null;
       const items = t.next ? planOf().sessions[t.next.session] || [] : [];
       return `<header class="top"><div class="over"><h1>Амралт</h1><p>${date}</p><p class="count">Долоо хоногт ${done}/${need}</p></div>${wolf(need ? Math.min(1, done / need) : 0, { art: 'calm', label: `Долоо хоногийн ${need} дасгалаас ${done} хийсэн` })}${gear()}</header>
-      ${week()}${late ? `<section><h2 class="head">${SESSIONS[late]} алгассан байна</h2><p class="dim">Өнөөдөр амрах өдөр тул нөхөж болно.</p>${btn('move', `${SESSIONS[late]} өнөөдөр хийх`, { v: late })}</section>` : ''}${morning}${food()}${worst()}${planAlert()}${later}${learning()}${t.next ? `<section class="list"><h2 class="head">${when(t.next.date)} ${SESSIONS[t.next.session]}</h2>${items.filter(i => s.exercises[i.ex]).map(i => { const ex = s.exercises[i.ex]; return `<button type="button" class="row" data-a="open" data-v="ex|${esc(i.ex)}"><i class="tag ${hue(ex)}"></i><span><b>${esc(ex.name)}</b><small>${aim(E.nextTarget(s.sets, i.ex, ex, t.next.date, s.profile.baseline?.[i.ex]), ex)}</small></span><em>${i.sets} сет</em></button>`; }).join('')}</section>` : ''}${swap}`;
+      ${week()}${late ? `<section><h2 class="head">${SESSIONS[late]} алгассан байна</h2><p class="dim">Өнөөдөр амрах өдөр тул нөхөж болно.</p>${btn('move', `${SESSIONS[late]} өнөөдөр хийх`, { v: late })}</section>` : ''}${morning}${food()}${worst()}${later}${learning()}${t.next ? `<section class="list"><h2 class="head">${when(t.next.date)} ${SESSIONS[t.next.session]}</h2>${items.filter(i => s.exercises[i.ex]).map(i => { const ex = s.exercises[i.ex]; return `<button type="button" class="row" data-a="open" data-v="ex|${esc(i.ex)}"><i class="tag ${hue(ex)}"></i><span><b>${esc(ex.name)}</b><small>${aim(E.nextTarget(s.sets, i.ex, ex, t.next.date, s.profile.baseline?.[i.ex]), ex)}</small></span><em>${i.sets} сет</em></button>`; }).join('')}</section>` : ''}${swap}`;
     }
     const cur = t.current, up = t.upcoming, name = t.session ? SESSIONS[t.session] : 'Дасгал';
     if (cur) return `<header class="bar-top focus">${btn('leave', `${icon(I.back)}${name}`, { cls: 'plain back', label: 'Дасгалын жагсаалт руу буцах' })}<span>${t.setsDone}/${t.setsTotal} сет</span></header>${bar(t.setsTotal ? t.setsDone / t.setsTotal : 0, `${t.setsTotal} сетээс ${t.setsDone} хийсэн`)}${logger(cur, !t.mine.length && cur === t.items[0], up)}`;
@@ -262,27 +287,20 @@ const views = {
     <section class="list"><h2 class="head">Өнөөдрийн дасгал</h2>${t.items.map(exRow).join('')}
     ${btn('open', `${icon(I.plus)}Өөр дасгал нэмэх`, { cls: 'add', v: 'pick|today' })}</section>
     ${up ? `<div class="dock">${restPill()}${btn('pick', `${t.mine.length ? 'Үргэлжлүүлэх' : 'Дасгалаа эхлэх'}`, { cls: 'main', v: up.ex })}</div>` : restPill(true) && `<div class="dock">${restPill(true)}</div>`}
-    ${swap}${food()}${worst()}${planAlert()}${later}${learning()}`;
+    ${swap}${food()}${worst()}${later}${learning()}`;
   },
 
   body() {
     if (a.empty) return `<header class="bar-top"><h1>Бие</h1>${gear()}</header><p>Өнөөдрийн жингээ оруулбал эндээс явцаа харна.</p>${checkin()}`;
     const good = a.findings.filter(f => f.level === 'good'), told = a.findings.filter(f => f.level !== 'good' && !missing(f)), t0 = dayNum(today), kg = pts('kg', 60), cut = p => p.slice(0, 85).filter((_, i) => i % 7 === 0).map((y, i) => [t0 + i * 7, y]), path = a.habit && a.enough.intake ? a.habit.path : a.plan.path;
     const lo = a.habitBand && a.enough.intake && cut(a.habitBand[0]), hi = lo && cut(a.habitBand[1]), band = lo && lo.map((p, i) => [p[0], p[1], hi[i][1]]);
-    const comp = Object.keys(s.days).filter(d => d > addDays(today, -120) && s.days[d].kg && s.days[d].fat).sort().map(d => [dayNum(d), s.days[d].kg, s.days[d].fat]), waist = pts('waist', 180), sleep = pts('sleep', 30), prot = pts('protein', 30).filter(p => p[0] < t0);
+    const comp = Object.keys(s.days).filter(d => d > addDays(today, -120) && s.days[d].kg && s.days[d].fat).sort().map(d => [dayNum(d), s.days[d].kg, s.days[d].fat]);
     return `<header class="bar-top"><h1>Бие</h1>${gear()}</header>
     <section class="first"><p class="hero"><b class="num">${fmt(a.kg, 1)}</b> кг</p>${a.pace === undefined && a.fatFrom === 'guess' ? '' : `<div class="tiles">${tile('blue', a.pace === undefined ? '–' : fmt(a.pace * a.kg / 100, 2, true), 'кг, долоо хоногт')}${a.fatFrom === 'guess' ? '' : tile('green', a.comp ? fmt(a.comp.lean, 1, true) : fmt(a.leanKg, 1), a.comp ? `кг өөхгүй жин, ${a.comp.span} хоногт` : 'кг өөхгүй жин') + tile('amber', a.comp ? fmt(a.comp.fat, 1, true) : fmt(a.fatKg, 1), a.comp ? `кг өөх, ${a.comp.span} хоногт` : `кг өөх, ${fmt(a.fatPct)}%`)}</div>`}
     ${row('open', 'goal', `Зорилт ${n2(s.profile.goalKg)} кг`, MODE.find(m => m[0] === s.profile.mode)[1])}
     ${chart('kg', [{ name: 'Жинлэсэн', kind: 'dots', pts: kg }, { name: 'Тэгшилсэн', pts: smooth(kg) }, { name: a.habit && a.enough.intake ? 'Одоогийн хоолоороо' : 'Төлөвлөгөөгөөр', kind: 'dash', pts: cut(path) }], { band, ref: ['Зорилт', s.profile.goalKg], u: ' кг', c: 'blue' })}<p>${goalLine()}</p>${band ? '<p class="dim">Бүдэг зурвас нь зарцуулалтын тооцооны алдаа. Жин 80%-ийн магадлалтайгаар энэ дотор явна.</p>' : ''}</section>
-    ${told.length || good.length ? `<section><h2 class="head">${told.some(f => f.level !== 'info') ? 'Үүнийг зас' : 'Дүгнэлт'}</h2>${told.map(finding).join('')}${good.length ? `<details class="swap"><summary>Сайн байгаа ${good.length} зүйл</summary>${good.map(finding).join('')}</details>` : ''}</section>` : ''}${learning()}
-    <section><h2 class="head">Илчлэг${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2><div class="trio"><p><b class="num">${tens(a.targetKcal)}</b><small>идэх зорилт</small></p>${a.kcal ? `<p><b class="num">${tens(a.kcal)}</b><small>идсэн дундаж</small></p>` : ''}<p><b class="num">${tens(a.tdee)}</b><small>зарцуулалт ±${tens(a.tdeeSe)}</small></p></div>
-    <p class="dim">${a.measured ? 'Зарцуулалтыг таны жин, хоолны датанаас тооцов.' : 'Дата хүрэлцэхгүй тул зарцуулалт нь одоогоор томьёоны таамаг.'}${a.skippedDays ? ` Дутуу бүртгэсэн ${a.skippedDays} өдрийг тооцоогүй.` : ''}</p>${pts('kcal', 30).filter(p => p[0] < t0).length < 2 ? '' : chart('kcal', [{ name: 'Идсэн', pts: pts('kcal', 30).filter(p => p[0] < t0) }], { ref: ['Зарцуулалт', a.tdee], digits: 0, u: ' ккал', c: 'amber' })}</section>
-    <section><h2 class="head">Уураг</h2><p class="fact">${a.protein ? `<b class="num">${Math.round(a.protein)}</b> г дундаж, зорилт ${Math.round(a.proteinTarget[0])}–${Math.round(a.proteinTarget[1])} г` : `<b class="num">${Math.round(a.proteinTarget[0])}–${Math.round(a.proteinTarget[1])}</b> г өдөрт идэх зорилт`}</p>${prot.length > 1 ? chart('prot', [{ name: 'Уураг', pts: prot }], { ref: ['Доод зорилт', a.proteinTarget[0]], digits: 0, u: ' г', c: 'red' }) : ''}</section>
-    <section><h2 class="head">Өөх ба өөхгүй жин${a.fatFrom === 'guess' ? btn('open', 'Оруулах', { cls: 'link', v: 'day' }) : ''}</h2>${a.fatFrom === 'guess' ? '' : `<div class="duo"><p><b class="num">${fmt(a.leanKg, 1)}</b><small>кг өөхгүй жин</small></p><p><b class="num">${fmt(a.fatKg, 1)}</b><small>кг өөх, ${fmt(a.fatPct)}%</small></p></div>`}
-    <p class="dim">${{ scale: `Гэрийн жин өөхийг нарийн хэмжиж чаддаггүй: ±${fmt(a.kg * 0.021, 1)} кг-аас бага өөрчлөлтийг өсөлт, бууралт гэж бүү үз.`, waist: 'Бүсэлхий, өндрөөс чинь тооцсон ойролцоо тоо.', guess: 'Жингийн апп дээрх өөхний хувь, эсвэл бүсэлхийгээ нэг оруулбал энд гарна.' }[a.fatFrom]}</p>
-    ${comp.length > 1 ? chart('lean', [{ name: 'Өөхгүй жин', pts: smooth(comp.map(c => [c[0], c[1] * (1 - c[2] / 100)])) }], { u: ' кг', c: 'green' }) + chart('fat', [{ name: 'Өөх', pts: smooth(comp.map(c => [c[0], c[1] * c[2] / 100])) }], { u: ' кг', c: 'amber' }) : ''}</section>
-    <section><h2 class="head">Бүсэлхий${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2>${waist.length ? `<p class="fact"><b class="num">${fmt(a.waist ?? waist.at(-1)[1], 1)}</b> см${a.waistChange != null ? `, 4 долоо хоногт ${fmt(a.waistChange, 1, true)}` : ''}</p>${waist.length > 1 ? chart('waist', [{ name: 'Бүсэлхий', pts: waist }], { u: ' см', c: 'amber' }) : ''}` : '<p class="dim">Долоо хоногт нэг өглөө хүйсний түвшинд хэмж. Хэвлийн өөх буурч байгааг хамгийн хялбар ингэж мэднэ.</p>'}</section>
-    ${sleep.length > 1 ? `<section><h2 class="head">Нойр</h2>${chart('sleep', [{ name: 'Нойр', pts: sleep }], { ref: ['Зорилт', 7], u: ' цаг', c: 'violet' })}</section>` : ''}`;
+    ${told.length || good.length ? `<section><h2 class="head">${told.some(f => f.level !== 'info') ? 'Үүнийг зас' : 'Дүгнэлт'}</h2>${told.map(f => finding(f)).join('')}${good.length ? `<details class="swap"><summary>Сайн байгаа ${good.length} зүйл</summary>${good.map(f => finding(f)).join('')}</details>` : ''}</section>` : ''}${learning()}
+    <section><h2 class="head">Явц${btn('open', 'Оруулах', { cls: 'link', v: 'day' })}</h2><div class="switch many" role="group" aria-label="Юуны явц">${Object.entries(TREND).map(([k, n]) => btn('trend', n, { cls: 'seg', v: k, more: `aria-pressed="${(ui.trend || 'kcal') === k}"` })).join('')}</div>${trends[ui.trend || 'kcal'](comp)}</section>`;
   },
 
   power() {
@@ -293,9 +311,9 @@ const views = {
     ${T ? `<section class="rank first">${wolf(T.next ? T.progress : 1, { art: 'alpha', cls: 'large', blood: ids.some(i => a.lifts[i].custom && a.lifts[i].status === 'done') || recordsToday().length > 0, label: `${T.next || T.name} түвшин хүртэл ${fmt(T.progress * 100)}%` })}<div><h2 class="num">${T.name}</h2><p>${T.next ? `${T.next} хүртэл ${fmt(T.progress * 100)}% явлаа` : 'Хамгийн дээд түвшин'}</p></div>
       <ol class="levels">${E.LEVELS.map((n, i) => `<li ${i === T.index ? 'aria-current="step"' : ''} class="${i < T.index ? 'got' : ''}">${n}</li>`).join('')}</ol></section>
     ` : `<section class="rank first">${wolf(0, { art: 'alpha', cls: 'large' })}<h2 class="num">Rank</h2><p>Эхний дасгалаа бүртгэхэд түвшин чинь гарна.</p></section>`}
-    <section><h2 class="head">100 кг-ийн клуб</h2>${Object.keys(s.exercises).filter(i => s.exercises[i].club).map(club).join('')}<p class="dim">«Бэлэн» гэдэг нь тооцоолсон 1RM 100 кг хүрсэн, «Орсон» гэдэг нь 100 кг-ыг үнэхээр өргөсөн.${Object.values(a.lifts).some(l => l.club && l.club.status !== 'done' && !l.club.eta) ? ' Өсөлт хэмжигдмэгц хүрэх хугацаа нь гарна.' : ''}</p></section>
+    ${clubPanel()}
     ${figPanel()}
-    <section class="list"><h2 class="head">Бүх дасгал${btn('open', 'Нэмэх', { cls: 'link', v: 'pick|look' })}</h2>${ids.map(id => { const l = a.lifts[id]; return `<button type="button" class="row lift-row ${hue(s.exercises[id])}" data-a="open" data-v="ex|${esc(id)}" data-key="l-${esc(id)}"><span><b>${esc(s.exercises[id].name)}</b>${bar(l.progress, `Зорилтын ${fmt(l.progress * 100)}%`)}</span><em>${kg1(l.now)}<small>/ ${n2(l.goal)} кг</small></em>${icon(I.go)}</button>`; }).join('') || '<p class="dim">Бүртгэсэн дасгал алга.</p>'}</section>
+    <section class="list"><h2 class="head">Бүх дасгал${btn('open', 'Нэмэх', { cls: 'link', v: 'pick|look' })}</h2>${ids.slice(0, 6).map(liftRow).join('') || '<p class="dim">Бүртгэсэн дасгал алга.</p>'}${ids.length > 6 ? `<details class="more"><summary>Бусад ${ids.length - 6} дасгал</summary>${ids.slice(6).map(liftRow).join('')}</details>` : ''}</section>
     ${T ? `<section><details class="more"><summary>Rank яаж бодогддог вэ?</summary>${part('Хүч', r.strength, 'Bench, squat, deadlift')}${part('Булчин', r.muscle, r.muscle ? r.muscle.pct >= 0.05 ? `Дасгалууд чинь эхэлснээсээ хойш дунджаар ${fmt(r.muscle.pct, 1)}% хүчтэй болсон` : 'Эхлэх цэг тавигдсан. Жин, давталтаа нэмэх тусам өснө.' : '')}${part('Тогтмол байдал', r.steady, r.steady ? `Сүүлийн 8 долоо хоногийн дасгал, хоолны бүртгэл ${fmt(r.steady.pct)}%` : '')}<p class="dim">Түвшний зааг нь энэ аппын өөрийнх, судалгаанаас аваагүй.</p>
     <h3 class="head">Тэмцээний хүмүүстэй харьцуулбал</h3>${Object.entries(r.lifts).map(([id, l]) => `<div class="versus"><p><b>${esc(s.exercises[id].name)}</b><span class="num">${fmt(l.pct)}<small>%</small></span></p><p class="dim">${l.next ? `${l.name}. ${l.next} болоход 1RM ${kg1(l.kgToNext)} кг дутуу.` : l.name}</p></div>`).join('')}<p class="dim">Допингийн шалгалттай тэмцээнд орсон ${s.profile.sex === 'f' ? 'эмэгтэйчүүдийн' : 'эрэгтэйчүүдийн'} хэдэн хувийг давж байгаа, биеийн жинг тооцсон. Тэд энгийн хүнээс хамаагүй хүчтэй. <a href="${SOURCES.norms[2]}" target="_blank" rel="noopener">OpenPowerlifting</a></p></details></section>` : ''}`;
   },
@@ -328,11 +346,18 @@ const views = {
   },
 };
 
+const liftRow = id => { const l = a.lifts[id]; return `<button type="button" class="row lift-row ${hue(s.exercises[id])}" data-a="open" data-v="ex|${esc(id)}" data-key="l-${esc(id)}"><span><b>${esc(s.exercises[id].name)}</b>${bar(l.progress, `Зорилтын ${fmt(l.progress * 100)}%`)}</span><em>${kg1(l.now)}<small>/ ${n2(l.goal)} кг</small></em>${icon(I.go)}</button>`; };
+// Four columns that rise to the 100 kg line; the notch is the heaviest weight really lifted
+const SHORT = { bench: 'Bench', squat: 'Squat', deadlift: 'Deadlift', ohp: 'OHP' };
 function club(id) {
-  const l = a.lifts[id], n = esc(s.exercises[id].name);
-  if (!l) return `<div class="club"><p><b>${n}</b>${btn('open', 'Жингээ оруулах', { cls: 'link', v: `ex|${id}` })}</p>${bar(0, 'Дата алга')}</div>`;
-  const st = l.club.status, word = st === 'done' ? 'Орсон' : st === 'ready' ? 'Бэлэн' : `${kg1(l.club.left)} кг дутуу`;
-  return `<button type="button" class="club ${st} ${hue(s.exercises[id])}" data-a="open" data-v="ex|${id}" data-key="club-${id}"><p><b>${n}</b><span>${word}</span></p>${bar(st === 'done' ? 1 : l.now / 100, `1RM ${kg1(l.now)} кг, өргөсөн ${n2(l.done)} кг`, l.done < 100 && l.done / 100)}<small>${st === 'done' ? `${n2(l.done)} кг өргөсөн` : `1RM ${kg1(l.now)} кг, өргөсөн нь ${n2(l.done)} кг. ${st === 'ready' ? '100 кг-ыг нэг удаа өргөж үз.' : l.club.eta ? etaText(l.club.eta) : ''}`}</small></button>`;
+  const l = a.lifts[id], H = 150, st = l?.club.status, done = st === 'done', f = done ? 1 : l ? Math.min(1, l.now / 100) : 0;
+  const word = !l ? 'Оруулах' : done ? 'Орсон' : st === 'ready' ? 'Бэлэн' : `${kg1(l.club.left)} дутуу`;
+  return `<button type="button" class="tower ${st || 'none'} ${hue(s.exercises[id])}" data-a="open" data-v="ex|${id}" data-key="club-${id}" aria-label="${esc(s.exercises[id].name)}: ${l ? `1RM ${kg1(l.now)} кг, өргөсөн ${n2(l.done)} кг, ${word}` : 'жингээ оруулах'}"><svg viewBox="0 0 76 ${H}" aria-hidden="true">${tube(`t-${id}`, 76, H, f * H)}${l && l.done < 100 && l.done > 0 ? `<path class="notch" d="M0 ${fmt(H - l.done / 100 * H, 1)}H76"/>` : ''}<text x="38" y="${H - 16}" text-anchor="middle">${l ? fmt(done ? l.done : l.now) : '+'}</text></svg><b>${SHORT[id] || esc(s.exercises[id].name)}</b><small>${word}</small></button>`;
+}
+function clubPanel() {
+  const ids = Object.keys(s.exercises).filter(i => s.exercises[i].club), next = ids.filter(i => a.lifts[i]?.club.eta && a.lifts[i].club.status !== 'done').sort((x, y) => a.lifts[x].club.left - a.lifts[y].club.left)[0], ready = ids.find(i => a.lifts[i]?.club.status === 'ready');
+  return `<section><h2 class="head">100 кг-ийн клуб<small>дээд ирмэг нь 100 кг</small></h2><div class="towers">${ids.map(club).join('')}</div>
+  <p class="say">${ready ? `<b>${esc(s.exercises[ready].name)}</b>: 1RM чинь хүрчихсэн. 100 кг-ыг нэг удаа өргөж үз.` : next ? `<b>${esc(s.exercises[next].name)}</b>: ${etaText(a.lifts[next].club.eta)}` : 'Өсөлт хэмжигдмэгц 100 кг хүрэх хугацаа гарна.'}</p></section>`;
 }
 
 // ---------- body drawing: right half of each side, mirrored ----------
@@ -384,11 +409,11 @@ const sheets = {
   },
   day(date = today) {
     const k = `day:${date}`, d = s.days[date] || {}, f = (n, l, whole) => field(k, n, l, d[n], whole ? 'inputmode="numeric"' : undefined);
-    return `${title('Өдрийн хэмжилт')}<label class="field"><span>Огноо</span><input type="date" value="${date}" max="${today}" data-c="day"></label>${form(k, `<div class="two">${f('kg', 'Жин, кг')}${f('sleep', 'Нойр, цаг')}${f('kcal', 'Илчлэг, ккал', 1)}${f('protein', 'Уураг, г')}${f('waist', 'Бүсэлхий, см')}${f('fat', 'Өөх, %')}${f('steps', 'Алхам', 1)}</div><p class="dim">Хоосон үлдээсэн нь бүртгэгдэхгүй. Утгаа арилгаад хадгалбал тэр өдрөөс устана.</p>${save()}`)}`;
+    return `${title('Өдрийн хэмжилт')}<label class="field"><span>Огноо</span><input type="date" value="${date}" max="${today}" data-c="day"></label>${form(k, `<div class="two">${f('kg', 'Жин, кг')}${f('sleep', 'Нойр, цаг')}${f('kcal', 'Илчлэг, ккал', 1)}${f('carbs', 'Нүүрс ус, г')}${f('protein', 'Уураг, г')}${f('oil', 'Өөх тос, г')}${f('waist', 'Бүсэлхий, см')}${f('fat', 'Биеийн өөх, %')}${f('steps', 'Алхам', 1)}</div><p class="dim">Хоосон үлдээсэн нь бүртгэгдэхгүй. Утгаа арилгаад хадгалбал тэр өдрөөс устана.</p>${save()}`)}`;
   },
   goal() {
     const p = s.profile;
-    return `${title('Биеийн зорилт')}${form('goal', `${choice('goal', 'mode', 'Одоо юунд анхаарч байна?', p.mode, MODE)}${field('goal', 'goalKg', 'Хүрэх жин, кг', n2(p.goalKg))}<p class="dim">Өөрчилбөл өдрийн илчлэг, таамаг хоёр шууд дахин бодогдоно.</p>${save()}`)}`;
+    return `${title('Зорилт, хоолны хуваарь')}${form('goal', `${choice('goal', 'mode', 'Одоо юунд анхаарч байна?', p.mode, MODE)}${field('goal', 'goalKg', 'Хүрэх жин, кг', n2(p.goalKg))}<div class="two">${field('goal', 'p', 'Уураг, г/lb', n2(MAC().p))}${field('goal', 'f', 'Өөх тос, г/lb', n2(MAC().f))}</div><p class="dim">Биеийн жингийн нэг lb тутамд. Үлдсэн илчлэг бүгд нүүрс ус болно${a.empty ? '' : `: одоо ${fmt(a.macro.carbs)} г`}.</p>${save()}`)}`;
   },
   pick(use) {
     const q = find.trim().toLowerCase(), skip = use.startsWith('plan:') ? new Set((planOf().sessions[use.slice(5)] || []).map(i => i.ex)) : new Set();
@@ -408,10 +433,10 @@ const sheets = {
     const at = S.healthAt(), url = keys?.ingest;
     if (url) loadShortcut();
     return `${title('Apple Health холбох')}${at ? `<p class="linked"><b>Холбогдсон.</b> Сүүлд ${ago(at).toLowerCase()} дата орсон.</p>` : '<p>Cronometer, OKOK хоёр дээрээ Apple Health-ийг асаасан байх ёстой. Доорх 3 алхмыг нэг л удаа хийнэ.</p>'}
-    ${url ? `<ol class="setup"><li><h3>Shortcuts-д нэмэх</h3><p><b>Save to Files</b>, <b>On My iPhone</b>, <b>Save</b> дар. Дараа нь <b>Files</b> апп дотор <b>Garou</b> файлыг нээгээд <b>Add Shortcut</b> дар. Код асуухад <b>Paste</b> хийнэ, код өөрөө хуулагдана.</p>${btn('shortcut', 'Shortcut нэмэх', { cls: 'main' })}${btn('copy', 'Кодоо дахин хуулах', { v: 'ingest' })}</li>
+    ${url ? `<ol class="setup"><li><h3>Shortcuts-д нэмэх</h3>${at ? '<p>Эхлээд Shortcuts апп дахь <b>хуучин Garou-г устга</b>: удаан дараад Delete.</p>' : ''}<p><b>Save to Files</b>, <b>On My iPhone</b>, <b>Save</b> дар. Дараа нь <b>Files</b> апп дотор <b>Garou</b> файлыг нээгээд <b>Add Shortcut</b> дар. Код асуухад <b>Paste</b> хийнэ, код өөрөө хуулагдана.</p>${btn('shortcut', 'Shortcut нэмэх', { cls: 'main' })}${btn('copy', 'Кодоо дахин хуулах', { v: 'ingest' })}</li>
     <li><h3>Зөвшөөрөл өгөх</h3><p>iPhone асуух бүрт <b>Allow</b>, төгсгөлд нь <b>Always Allow</b> дар. Дараа нь энд буцаж ирэхэд дата чинь орсон байна. <b>No Samples Found</b> гарвал тэр төрлийн дата Health-д алга гэсэн үг: <b>OK</b> дар. Dietary Energy дээр гарвал Cronometer-ийн тохиргооноос Apple Health-ийг асаа.</p><a class="btn" href="shortcuts://run-shortcut?name=Garou">Ажиллуулах</a></li>
     <li><h3>Өөрөө ажилладаг болгох</h3><p><b>App</b>, <b>Cronometer</b>, <b>Is Closed</b>, <b>Run Immediately</b>, Next, <b>Garou</b>. Үүнийг Apple зөвхөн таны гараар хийлгэдэг.</p><a class="btn" href="shortcuts://create-automation">Automation нээх</a></li></ol>`
-    : `${btn('link', busy ? 'Бэлдэж байна…' : at ? 'Дахин холбох' : 'Эхлэх', { cls: at ? 'btn' : 'main', v: 'ingest', more: busy ? 'disabled' : '' })}${at ? '<p class="dim">Дахин холбовол өмнөх Shortcut ажиллахаа болино.</p><a class="btn" href="shortcuts://run-shortcut?name=Garou">Одоо шинэчлэх</a>' : ''}`}
+    : `${btn('link', busy ? 'Бэлдэж байна…' : at ? 'Дахин холбох' : 'Эхлэх', { cls: at ? 'btn' : 'main', v: 'ingest', more: busy ? 'disabled' : '' })}${at ? '<p class="dim">Дахин холбоход шинэ Shortcut нэмнэ, өмнөх нь ажиллахаа болино. Жин, алхам, илчлэг, уураг, нүүрс ус, өөх тос орж ирнэ.</p><a class="btn" href="shortcuts://run-shortcut?name=Garou">Одоо шинэчлэх</a>' : ''}`}
     <p class="dim">Дата ирэхгүй бол iPhone-ийн Settings, Health, Data Access &amp; Devices, Shortcuts дээр бүгдийг асаа.</p>`;
   },
   gemini() {
@@ -521,7 +546,12 @@ const forms = { // return true = saved, forget the draft
   },
   profile(f) { const p = person(f); return p && saveProfile(p, 'Хадгаллаа.'); },
   goal(f, id) {
-    if (!id) { const g = target(f, a.kg); return g && saveProfile(g, 'Зорилтыг хадгаллаа.') && (back(), true); }
+    if (!id) {
+      const g = target(f, a.kg), macro = { p: num(f, 'p'), f: num(f, 'f') }; if (!g) return;
+      if (!ok(macro.p, 0.3, 2)) return bad(f, 'p', 'Уураг 0.3–2 г/lb хооронд байна.');
+      if (!ok(macro.f, 0.1, 1.5)) return bad(f, 'f', 'Өөх тос 0.1–1.5 г/lb хооронд байна.');
+      return saveProfile({ ...g, macro }, 'Зорилтыг хадгаллаа.') && (back(), true);
+    }
     const kg = num(f, 'kg'); if (!ok(kg, 0.5, 1000)) return bad(f, 'kg', 'Зорилтоо кг-аар бич.');
     return write([{ kind: 'goal', id, value: kg }], `Зорилт ${n2(kg)} кг боллоо.`);
   },
@@ -612,7 +642,7 @@ const acts = {
     navigator.share({ files: [shortcutFile] }).catch(e => { if (e.name !== 'AbortError') toast(`Цонх нээгдсэнгүй: ${e.name}`); });
   },
   brief: () => brief(true), newchat() { chat = []; render(); scrollTo(0, 0); },
-  tab: go, back, seg(v) { seg = v; render(); }, shade(v) { shade = v; render(); }, more() { keep({ more: (ui.more || 30) + 30 }); render(); },
+  tab: go, back, seg(v) { seg = v; render(); }, shade(v) { shade = v; render(); }, trend(v) { keep({ trend: v }); render(); }, more() { keep({ more: (ui.more || 30) + 30 }); render(); },
   open(v) { const i = v.indexOf('|'); find = ''; i < 0 ? open(v) : open(v.slice(0, i), v.slice(i + 1)); },
   step(_v, el) {
     const f = el.closest('form'), box = f.elements[el.dataset.n], d = +el.dataset.d, now = E.number(box.value || '0') || 0;

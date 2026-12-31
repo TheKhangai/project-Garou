@@ -23,7 +23,7 @@ iPhone     ┘                                         ↑↓ POST /v1/sync
 
 ## State (what the engine takes)
 ```
-{ days: { 'YYYY-MM-DD': { kg, fat, waist, kcal, protein, steps, sleep } },
+{ days: { 'YYYY-MM-DD': { kg, fat, waist, kcal, protein, carbs, oil, steps, sleep } },
   sets: [{ id, date, ex, kg, reps, rir }],          // kg as the lifter writes it, see ex.load
   exercises: { id: {...} },                          // built in + custom
   goals: { exId: kg },                               // only what the user changed

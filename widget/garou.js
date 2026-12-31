@@ -42,7 +42,7 @@ function words({ data: d, at, error }) {
   const over = d.kcalLeft < 0 ? `${-d.kcalLeft} ккал илүү` : '';
   const third = d.kcalLeft === null ? 'Жингээ оруул' : over
     ? `${over}, ${d.proteinLeft > 0 ? `уураг ${d.proteinLeft} г дутуу` : 'уураг хүрсэн'}`
-    : `Дутуу: ${d.kcalLeft} ккал${d.proteinLeft > 0 ? `, ${d.proteinLeft} г уураг` : ''}`;
+    : `${d.kcalLeft} ккал${d.carbsLeft > 0 ? `, нүүрс ${d.carbsLeft}` : ''}${d.proteinLeft > 0 ? `, уураг ${d.proteinLeft}` : ''}`;
   const sets = `${d.setsDone}/${d.setsTotal}`;
   if (d.lift) {
     const load = d.lift.kg === null ? '' : `${num(d.lift.kg)} кг × ${d.lift.reps}`; // numbers first: a long name may be cut, they may not

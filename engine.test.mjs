@@ -214,3 +214,18 @@ test('plan review: a 100 kg lift after its own muscles are tired is moved first'
 test('plates per side', () => {
   assert.deepEqual(E.plates(77.5, 'bench'), [25, 2.5, 1.25]); assert.deepEqual(E.plates(100, 'squat'), [25, 15]); assert.equal(E.plates(71, 'bench'), null); assert.equal(E.plates(20, 'bench'), null); assert.equal(E.plates(80, 'fly'), null);
 });
+
+test('food split: protein and fat by weight, the rest carbs; fat in place of carbs is named', () => {
+  const m = E.macros(70, 2600); assert.ok(Math.abs(m.protein - 123.5) < 0.1 && Math.abs(m.oil - 46.3) < 0.1); assert.ok(Math.abs(4 * m.protein + 9 * m.oil + 4 * m.carbs - 2600) < 1e-6);
+  assert.equal(E.macros(70, 500).carbs, 0); assert.ok(E.macros(70, 2600, { p: 1, f: 0.4 }).carbs < m.carbs);
+  const run = (oil, carbs) => { const days = {}; for (let i = 0; i < 28; i++) days[E.addDays('2026-12-28', -i)] = { kg: 70, kcal: 2600, protein: 125, oil, carbs }; return E.analyse({ days, sets: [], exercises: E.EXERCISES, profile: { sex: 'm', age: 24, height: 178, goalKg: 76, mode: 'gain', plan: E.DEFAULT_PLAN } }, '2026-12-28').findings.find(f => f.area === 'macro'); };
+  assert.equal(run(95, 310).level, 'warn'); assert.match(run(95, 310).action, /нүүрс ус/); assert.match(run(25, 460).title, /хэт бага/); assert.equal(run(47, 420).level, 'good');
+  const p = E.plate({ carbs: 200, protein: 60 }, 16); assert.ok(p.rice === 360 && p.chicken === 70); assert.deepEqual(E.plate({ carbs: -5, protein: 0 }, 20), { rice: 0, chicken: 0 });
+});
+test('Health columns: dietary fat and body fat stay apart, stored and shown names both work', () => {
+  const T = ['Body Fat Percentage', 'Total Fat', 'Dietary Calories', 'Carbohydrates', 'Protein'], d = '2026-12-30T00:00:00+08:00';
+  const text = `@@type\n${T.join('\n')}\n@@start\n${T.map(() => d).join('\n')}\n@@value\n15.2\n48\n2,510\n402.5\n118\n@@unit\n%\ng\nkcal\ng\ng`;
+  assert.deepEqual(E.parseHealth(text).days, { '2026-12-30': { fat: 15.2, oil: 48, kcal: 2510, carbs: 402.5, protein: 118 } });
+  assert.equal(E.parseHealth(text.replace('Dietary Calories', 'Dietary Energy')).days['2026-12-30'].kcal, 2510);
+  assert.deepEqual(E.parseCronometer('Date,Energy (kcal),Protein (g),Carbs (g),Fat (g)\n2026-12-30,2500,120,400,45').days, { '2026-12-30': { kcal: 2500, protein: 120, carbs: 400, oil: 45 } });
+});

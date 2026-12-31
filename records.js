@@ -1,5 +1,5 @@
 // The one definition of a valid record. Phone and server both use it, so neither can store what the other refuses.
-import { LIMITS, MUSCLES, EXERCISES, SESSIONS, DEFAULT_PLAN } from './engine.js';
+import { SUMMED, LIMITS, MUSCLES, EXERCISES, SESSIONS, DEFAULT_PLAN } from './engine.js';
 
 const num = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
 const int = (v, lo, hi) => Number.isInteger(v) && num(v, lo, hi);
@@ -46,11 +46,12 @@ const KINDS = {
     id: id => id === 'me',
     value: v => {
       if (!obj(v) || !['m', 'f'].includes(v.sex) || !['gain', 'hold', 'cut'].includes(v.mode)) return;
-      const { smithBar = 0, plan = null, baseline = {} } = v;
+      const { smithBar = 0, plan = null, baseline = {}, macro } = v;
+      if (macro !== undefined && !(obj(macro) && num(macro.p, 0.3, 2) && num(macro.f, 0.1, 1.5))) return;
       if (!int(v.born, 1900, new Date().getFullYear() - 18) || !num(v.height, 120, 230) || !num(v.goalKg, 35, 250) || !num(smithBar, 0, 50)) return;
       if (!obj(baseline) || !Object.entries(baseline).every(([ex, b]) => isEx(ex) && num(b?.kg, 0, 1000) && int(b.reps, 1, 100)) || Object.keys(baseline).length > 200) return;
       const p = plan && cleanPlan(plan); if (p === undefined) return;
-      return { sex: v.sex, born: v.born, height: v.height, goalKg: v.goalKg, mode: v.mode, smithBar, plan: p,
+      return { sex: v.sex, born: v.born, height: v.height, goalKg: v.goalKg, mode: v.mode, smithBar, plan: p, ...(macro && { macro: { p: macro.p, f: macro.f } }),
         baseline: Object.fromEntries(Object.entries(baseline).map(([ex, { kg, reps }]) => [ex, { kg, reps }])) };
     },
   },
@@ -69,7 +70,7 @@ export const beats = (a, b) => !b || (byHand(a) === byHand(b) ? a.at > b.at : by
 // Shortcut's "last 30 days" starts at this hour of the first day, so that day's sums are partial and would replace full ones.
 export function fromDays(days, dropPartial) {
   const dates = Object.keys(days).filter(isDate).sort(), partial = dropPartial && dates.length > 7 ? dates[0] : null;
-  return dates.flatMap(d => Object.entries(days[d]).filter(([k]) => d !== partial || !['kcal', 'protein', 'steps'].includes(k))
+  return dates.flatMap(d => Object.entries(days[d]).filter(([k]) => d !== partial || !SUMMED.has(k))
     .map(([k, value]) => ({ kind: 'day', id: `${d}:${k}`, value, src: 'import' }))).filter(r => clean(r) !== undefined);
 }
 
