@@ -1,6 +1,18 @@
-// The AI coach: builds the prompt; the server runs the model. The model explains the app's numbers, it never makes them.
+// The AI coach: builds the prompt. Gemini answers if the user linked a key, otherwise (or when its quota is gone) the server's free model. The model explains the app's numbers, it never makes them.
 import { coach } from './store.js';
-import { analyse, todayPlan, isoDate, addDays, SOURCES, SESSIONS } from './engine.js';
+import { reviewPlan, analyse, todayPlan, isoDate, addDays, SOURCES, SESSIONS } from './engine.js';
+
+const KEY = 'garou-ai', BRIEF = 'garou-brief', GOOGLE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const MODELS = ['gemini-helium', 'gemini-4-hydrogen']; // free of charge on the pricing page, best first; checked 2026-12-31
+const local = typeof localStorage === 'undefined' ? null : localStorage;
+export const hasKey = () => !!local?.getItem(KEY);
+export const setKey = key => key ? local.setItem(KEY, key) : local.removeItem(KEY);
+export async function connectKey(key) {
+  if (!/^[\w.-]{25,200}$/.test(key)) throw new Error('Хуулсан зүйл чинь key биш байна. Google-ийн хуудсанд Copy дараад буцаж ир.');
+  let res; try { res = await fetch(GOOGLE, { headers: { 'x-goog-api-key': key }, signal: AbortSignal.timeout(20000) }); } catch { throw new Error('Интернэт холболтоо шалгана уу.'); }
+  if (!res.ok) throw new Error('Google энэ key-г хүлээж авсангүй. Шинээр Copy хийгээд дахин үз.');
+  setKey(key);
+}
 
 const r = (x, d = 1) => Number.isFinite(x) ? +x.toFixed(d) : null;
 const etaFacts = e => e && { weeks: r(e.weeks, 0), soonest: r(e.soonest, 0), latest: r(e.latest, 0), tooFarToTrust: !!e.far };
@@ -24,6 +36,7 @@ export function facts(state, today) {
       lifts: Object.fromEntries(Object.entries(a.lifts).map(([id, l]) => [ex[id].name, { weightMeans: ex[id].load, estimated1RM: r(l.now), heaviestLifted: l.done, goal: l.goal, goalStatus: l.status, pctPerWeek: r(a.strength?.[id]?.perWeek, 2), etaToGoal: etaFacts(l.eta),
         ...(l.club && { club100kg: l.club.status, etaTo100kg: etaFacts(l.club.eta) }) }])),
     },
+    planReview: (({ keep, weekly, days, items }) => ({ keepTheSplit: keep, plannedWeeklySets: weekly, sessions: days, exerciseOrder: Object.fromEntries(Object.entries(profile.plan.sessions).map(([k, l]) => [k, l.map(i => `${ex[i.ex]?.name} x${i.sets}`)])), items: items.map(({ level, title, detail, action }) => ({ level, title, detail, action })) }))(reviewPlan(profile.plan, ex)),
     findings: a.findings?.map(({ level, title, detail, action }) => ({ level, title, detail, action })),
     last14Days: Object.fromEntries(Object.keys(days).filter(d => d >= since && d <= today).sort().map(d => [d, days[d]])), setsLast14Days: byDay,
   };
@@ -33,6 +46,7 @@ export const system = (state, today) => `You are a strength and nutrition coach 
 Rules:
 - The numbers in DATA were computed by the app. Use them; do not recompute or invent numbers. If something is null or missing, say what to log.
 - The lifter trains Push/Pull/Legs/Upper/Lower with low volume to failure (2 sets per exercise, 0-2 RIR) and likes it. Work inside that style; suggest more sets only when DATA shows a muscle under 4 weekly sets, or a stall with food, sleep and effort already fine.
+- planReview is the app's check of the written plan (order, weekly sets, missing lifts). Use it for questions on the split or the program; do not contradict it, explain why it matters for this lifter's goals.
 - Weights are as the lifter writes them: total, side = plates on one side, hand = one dumbbell or one arm. Never add up or convert them.
 - An ETA is a straight line from the measured gain. Give it as a range; if it is null or tooFarToTrust, do not promise a date.
 - The first sentence is the direct answer to the last question: the date range, yes or no, or the amount. Then the reason. Bring up protein or sleep only if it changes that answer, and do not repeat advice already given in this chat.
@@ -44,8 +58,27 @@ Rules:
 EVIDENCE: ${JSON.stringify(Object.values(SOURCES).map(s => s.slice(0, 2).join(': ')))}
 DATA: ${JSON.stringify(facts(state, today))}`;
 
+async function gemini(instructions, messages) { // null: let the server's model answer instead
+  const body = JSON.stringify({ systemInstruction: { parts: [{ text: instructions }] }, contents: messages.map(m => ({ role: m.role === 'model' ? 'model' : 'user', parts: [{ text: m.text }] })) });
+  for (const model of MODELS) {
+    try {
+      const res = await fetch(`${GOOGLE}/${model}:generateContent`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': local.getItem(KEY) }, body, signal: AbortSignal.timeout(60000) }), j = await res.json();
+      const text = (j.candidates?.[0]?.content?.parts || []).filter(p => p.text && !p.thought).map(p => p.text).join('').trim();
+      if (res.ok && text) return text;
+    } catch { /* offline or too slow: the next one, then the server */ }
+  }
+  return null;
+}
 export async function ask(state, messages) {
   if (!state.profile) throw new Error('Эхлээд профайлаа бөглөнө үү.');
-  const recent = messages.slice(-11); while (recent[0]?.role === 'model') recent.shift(); // the model wants a user turn first
-  return coach({ system: system(state, isoDate()), messages: recent.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text.slice(0, 8000) })) });
+  const recent = messages.slice(-11).map(m => ({ ...m, text: m.text.slice(0, 8000) })); while (recent[0]?.role === 'model') recent.shift(); // the model wants a user turn first
+  const instructions = system(state, isoDate());
+  const text = hasKey() && await gemini(instructions, recent) || await coach({ system: instructions, messages: recent.map(m => ({ role: m.role === 'model' ? 'assistant' : 'user', content: m.text })) });
+  return text.replace(/\*\*|^#+ /gm, ''); // shown as plain text
+}
+
+export function briefOf(today) { try { const b = JSON.parse(local.getItem(BRIEF)); return b?.day === today ? b : null; } catch { return null; } }
+export async function brief(state, today) {
+  const text = await ask(state, [{ role: 'user', text: 'Миний бүх дата, planReview, findings-ийг шалгаад одоо хамгийн их саатуулж байгаа 2 зүйлийг хэл. Тус бүрийг яг ийм гурван мөрөөр: "1. Юу: ...", "Яагаад: ...", "Засах: ...". Засах мөрөнд өнөөдөр эсвэл дараагийн дасгал дээр хийх нэг тодорхой үйлдлийг тоотой нь бич. Дата хүрэлцэхгүй байгааг асуудал гэж бүү тоол. Мэндчилгээ, төгсгөлийн үг хэрэггүй.' }]);
+  local.setItem(BRIEF, JSON.stringify({ day: today, text }));
 }

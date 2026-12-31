@@ -76,15 +76,10 @@ const form = (key, body, id = '') => `<form data-key="${esc(key)}" data-form="${
 const steps = (name, step, label) => `<span class="steps">${btn('step', icon(I.minus), { cls: 'round', label: `${label} хасах`, more: `data-n="${name}" data-d="-1" data-s="${step}"` })}${btn('step', icon(I.plus), { cls: 'round', label: `${label} нэмэх`, more: `data-n="${name}" data-d="1" data-s="${step}"` })}</span>`;
 const row = (act, v, title, sub, end = '', key = '') => `<button type="button" class="row" data-a="${act}" data-v="${esc(v)}" ${key ? `data-key="${esc(key)}"` : ''}><span><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</span><em>${end}</em>${icon(I.go)}</button>`;
 
-// The mark: a wolf's head that fills from the chin up. Left half, mirrored.
-const half = p => [p, p.map(([x, y]) => [100 - x, y])].map(q => `M${q.map(c => c.join(' ')).join('L')}Z`).join('');
-const HEAD = half([[50, 40], [42, 30], [18, 2], [17, 30], [10, 46], [3, 66], [15, 64], [18, 80], [29, 76], [36, 86], [43, 98], [50, 94]]);
-const EYES = half([[20, 48], [44, 61], [38, 66], [27, 61]]), NOSE = half([[50, 74], [42, 79], [46, 86], [50, 87]]);
-let wolves = 0;
-function wolf(k, { blood = false, label = '', cls = '' } = {}) {
-  const id = `wo${wolves++}`, y = 98 - 96 * Math.min(1, Math.max(0, k));
-  return `<svg class="wolf ${cls} ${blood ? 'blood' : ''}" viewBox="0 0 100 100" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}><clipPath id="${id}"><path d="${HEAD}"/></clipPath>
-  <g clip-path="url(#${id})"><rect class="base" width="100" height="100"/><rect class="lit" y="${y.toFixed(1)}" width="100" height="100"/><rect class="shade" x="50" width="50" height="100"/></g><path class="nose" d="${NOSE}"/><path class="eyes" d="${EYES}"/></svg>`;
+const ART = { howl: [906, 560], alpha: [623, 467], calm: [640, 489] };
+function wolf(k, { art = 'howl', blood = false, label = '', cls = '' } = {}) {
+  const [w, h] = ART[art], lit = Math.max(0.001, Math.min(1, k)) * h, y = h - lit, img = c => `<image class="${c}" href="art/${art}.webp" width="${w}" height="${h}"/>`;
+  return `<svg class="wolf ${cls} ${blood ? 'blood' : ''}" viewBox="0 0 ${w} ${h}" ${label ? `role="img" aria-label="${esc(label)}"` : 'aria-hidden="true"'}>${img('dim')}<svg y="${y.toFixed(1)}" width="${w}" height="${lit.toFixed(1)}" viewBox="0 ${y.toFixed(1)} ${w} ${lit.toFixed(1)}">${img('lit')}</svg>${k > 0.01 && k < 0.995 ? `<path class="level" d="M0 ${y.toFixed(1)}H${w}"/>` : ''}<rect class="stain" width="${w}" height="${h}"/></svg>`;
 }
 
 const WORD = { good: 'Сайн', warn: 'Анхаар', bad: 'Зас', info: 'Мэдээлэл' };
@@ -174,15 +169,16 @@ function slots(i, mine, now) {
   return `<ol class="slots">${Array.from({ length: Math.max(i.sets, mine.length + (mine.length >= i.sets ? 0 : 1)) }, (_, n) => { const x = mine[n], g = x || guess(i, mine, n);
     return x ? `<li class="did">${btn('open', `<span>${n + 1}-р сет</span><b>${setText(x)}</b>${icon('<path d="m7 12.500 3.500 3.500L17 8.500"/>')}`, { cls: 'slot', v: `set|${x.id}`, label: `${n + 1}-р сет, ${setText(x)}, засах` })}</li>` : `<li ${n === mine.length ? 'aria-current="step"' : ''}><div class="slot"><span>${n + 1}-р сет</span><b>${n === mine.length ? now : g.reps ? setText(g) : '–'}</b></div></li>`; }).join('')}</ol>`;
 }
+const plateText = (id, kg) => { const p = E.plates(E.number(kg), id); return p ? `Нэг талд: <b>${p.map(n2).join(' + ')}</b><br>` : ''; };
 function logger(i, first, next) {
   const ex = s.exercises[i.ex], mine = s.sets.filter(x => x.date === today && x.ex === i.ex), t = i.target, key = `log:${i.ex}`;
   const base = guess(i, mine), warm = first && !mine.length && base.kg >= 20 ? Math.round(base.kg / 2 / 2.5) * 2.5 : 0, k = val(key, 'kg', base.kg !== undefined ? n2(base.kg) : ex.bw ? '0' : ''), r = val(key, 'reps', base.reps), rir = val(key, 'rir', 0);
-  const last = t?.last?.length ? `${when(t.date)}: ${t.last.map(setText).join(', ')}` : t ? 'Анх хэлсэн дээд сетээс чинь авсан зорилт' : `${ex.range[0]}–${ex.range[1]} давталт failure хүртэл хийх жин сонго`;
+  const last = t?.last?.length ? `${t.eased ? 'Давталт цөөдсөн тул жинг хөнгөлөв. ' : ''}${when(t.date)}: ${t.last.map(setText).join(', ')}` : t ? t.eased ? `Дээд сет чинь ${n2(s.profile.baseline[i.ex].kg)} × ${s.profile.baseline[i.ex].reps}. Булчинд ${ex.range[0]}–${ex.range[1]} давталт илүү тохирох тул хөнгөлөв` : 'Анх хэлсэн дээд сетээс чинь авсан зорилт' : `${ex.range[0]}–${ex.range[1]} давталт failure хүртэл хийх жин сонго`;
   return `${form(key, `<div class="lift"><div><p class="muscle">${ex.direct.map(m => MUSCLES[m]).join(', ')}</p><h2>${esc(ex.name)}</h2></div>${btn('open', 'Явц', { cls: 'link', v: `ex|${i.ex}` })}</div>
     ${slots(i, mine, k !== '' && r ? `${esc(k)} × ${esc(r)}` : '…')}
     <div class="big"><label><input name="kg" value="${esc(k)}" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Жин, ${unit(ex)}"></label><span aria-hidden="true">×</span><label><input name="reps" value="${esc(r)}" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Давталт"></label>
       <div class="under"><small>${unit(ex)}</small>${steps('kg', `ex:${i.ex}`, 'Жин')}</div><div class="under"><small>давталт</small>${steps('reps', 1, 'Давталт')}</div></div>
-    <p class="last">${warm ? `Эхлээд халаалт: <b>${n2(warm)} × 8</b>, бүртгэх шаардлагагүй.<br>` : ''}${last}</p>
+    <p class="last">${plateText(i.ex, k)}${warm ? `Эхлээд халаалт: <b>${n2(warm)} × 8</b>, бүртгэх шаардлагагүй.<br>` : ''}${last}</p>
     <details class="rir"><summary>${+rir ? `${rir} давталт үлдээсэн (RIR ${rir})` : 'Failure хүртэл (RIR 0)'}</summary>${choice(key, 'rir', 'Өшөө хэдэн давталт хийж чадах байсан бэ?', 0, [0, 1, 2, 3, 4].map(x => [x, x]))}</details>`, 'log').replace('<form ', `<form class="${hue(ex)}" `)}
   <div class="dock">${restPill()}<button class="main" form="log">${mine.length + 1}-р сет болсон<b>${k !== '' && r ? `${esc(k)} × ${esc(r)}` : ''}</b></button></div>
   ${next ? `<section class="after"><p class="dim">Дараа нь</p>${exRow(next)}</section>` : ''}`;
@@ -234,6 +230,19 @@ function learning() { // how far the data is from numbers that are really the li
   ${link ? btn('open', 'Apple Health холбох', { v: 'phone' }) : ''}</section>`;
 }
 
+const review = () => E.reviewPlan(planOf(), s.exercises);
+const change = (f, n) => finding(f).replace('</div></article>', `${f.change ? btn('fixplan', f.change.label, { v: String(n) }) : ''}</div></article>`);
+function planPanel() {
+  const r = review(); if (!r.items.length) return '';
+  const order = { bad: 0, warn: 1, info: 2, good: 3 }, items = r.items.map((f, n) => [f, n]).sort((x, y) => order[x[0].level] - order[y[0].level]), todo = items.filter(([f]) => f.level !== 'good');
+  return `<section><h2 class="head">Хөтөлбөрийн шинжилгээ</h2>${items.filter(([f]) => f.level === 'good').map(([f, n]) => change(f, n)).join('')}${todo.map(([f, n]) => change(f, n)).join('')}
+  <details class="more"><summary>Булчин бүрийн төлөвлөсөн сет</summary><ul class="muscles">${Object.keys(MUSCLES).map(m => `<li><i class="sw t3 ${GROUP[m] || ''}"></i>${MUSCLES[m]}<b>${fmt(r.weekly[m], 1).replace('.0', '')} сет</b></li>`).join('')}</ul><p class="dim">Долоо хоногт. Туслах булчинд хагас сет тооцсон. ${r.days.map(d => `${SESSIONS[d.session]} ${d.minutes} мин`).join(', ')} орчим.</p></details></section>`;
+}
+function planAlert() {
+  const f = review().items.find(x => x.level === 'bad');
+  return f ? `<section><h2 class="head">Хөтөлбөрөө зас</h2>${change(f, review().items.findIndex(x => x.title === f.title))}</section>` : '';
+}
+
 const views = {
   today() {
     const early = new Date().getHours() < 12, morning = early ? checkin() : '', later = early ? '' : checkin();
@@ -243,17 +252,17 @@ const views = {
       const mon = addDays(today, -((weekday(today) + 6) % 7)), need = Object.keys(planOf().days).length, done = new Set(s.sets.filter(x => x.date >= mon && x.date <= today).map(x => x.date)).size;
       const missed = [0, 1, 2, 3, 4, 5].map(i => addDays(mon, i)).filter(d => d < today && planOf().days[weekday(d)] && !s.sets.some(x => x.date === d)), late = s.sets.some(x => x.date < mon) && missed.length && done < Object.keys(planOf().days).filter(k => (+k + 6) % 7 < (weekday(today) + 6) % 7).length ? planOf().days[weekday(missed.at(-1))] : null;
       const items = t.next ? planOf().sessions[t.next.session] || [] : [];
-      return `<header class="top"><div><h1>Амралт</h1><p>${date}</p><p class="count">Долоо хоногт ${done}/${need}</p></div>${wolf(need ? Math.min(1, done / need) : 0, { label: `Долоо хоногийн ${need} дасгалаас ${done} хийсэн` })}${gear()}</header>
-      ${week()}${late ? `<section><h2 class="head">${SESSIONS[late]} алгассан байна</h2><p class="dim">Өнөөдөр амрах өдөр тул нөхөж болно.</p>${btn('move', `${SESSIONS[late]} өнөөдөр хийх`, { v: late })}</section>` : ''}${morning}${food()}${worst()}${later}${learning()}${t.next ? `<section class="list"><h2 class="head">${when(t.next.date)} ${SESSIONS[t.next.session]}</h2>${items.filter(i => s.exercises[i.ex]).map(i => { const ex = s.exercises[i.ex]; return `<button type="button" class="row" data-a="open" data-v="ex|${esc(i.ex)}"><i class="tag ${hue(ex)}"></i><span><b>${esc(ex.name)}</b><small>${aim(E.nextTarget(s.sets, i.ex, ex, t.next.date, s.profile.baseline?.[i.ex]), ex)}</small></span><em>${i.sets} сет</em></button>`; }).join('')}</section>` : ''}${swap}`;
+      return `<header class="top"><div class="over"><h1>Амралт</h1><p>${date}</p><p class="count">Долоо хоногт ${done}/${need}</p></div>${wolf(need ? Math.min(1, done / need) : 0, { art: 'calm', label: `Долоо хоногийн ${need} дасгалаас ${done} хийсэн` })}${gear()}</header>
+      ${week()}${late ? `<section><h2 class="head">${SESSIONS[late]} алгассан байна</h2><p class="dim">Өнөөдөр амрах өдөр тул нөхөж болно.</p>${btn('move', `${SESSIONS[late]} өнөөдөр хийх`, { v: late })}</section>` : ''}${morning}${food()}${worst()}${planAlert()}${later}${learning()}${t.next ? `<section class="list"><h2 class="head">${when(t.next.date)} ${SESSIONS[t.next.session]}</h2>${items.filter(i => s.exercises[i.ex]).map(i => { const ex = s.exercises[i.ex]; return `<button type="button" class="row" data-a="open" data-v="ex|${esc(i.ex)}"><i class="tag ${hue(ex)}"></i><span><b>${esc(ex.name)}</b><small>${aim(E.nextTarget(s.sets, i.ex, ex, t.next.date, s.profile.baseline?.[i.ex]), ex)}</small></span><em>${i.sets} сет</em></button>`; }).join('')}</section>` : ''}${swap}`;
     }
     const cur = t.current, up = t.upcoming, name = t.session ? SESSIONS[t.session] : 'Дасгал';
     if (cur) return `<header class="bar-top focus">${btn('leave', `${icon(I.back)}${name}`, { cls: 'plain back', label: 'Дасгалын жагсаалт руу буцах' })}<span>${t.setsDone}/${t.setsTotal} сет</span></header>${bar(t.setsTotal ? t.setsDone / t.setsTotal : 0, `${t.setsTotal} сетээс ${t.setsDone} хийсэн`)}${logger(cur, !t.mine.length && cur === t.items[0], up)}`;
-    return `<header class="top"><div><h1>${name}</h1><p>${date}</p><p class="count">${t.setsTotal ? `${t.setsDone}/${t.setsTotal} сет` : `${t.mine.length} сет`}</p></div>${wolf(t.setsTotal ? t.setsDone / t.setsTotal : 0, { blood: rec.length > 0, label: `${t.setsTotal} сетээс ${t.setsDone} хийсэн${rec.length ? ', шинэ дээд амжилттай' : ''}` })}${gear()}</header>
+    return `<header class="top"><div class="over"><h1>${name}</h1><p>${date}</p><p class="count">${t.setsTotal ? `${t.setsDone}/${t.setsTotal} сет` : `${t.mine.length} сет`}</p></div>${wolf(t.setsTotal ? t.setsDone / t.setsTotal : 0, { blood: rec.length > 0, label: `${t.setsTotal} сетээс ${t.setsDone} хийсэн${rec.length ? ', шинэ дээд амжилттай' : ''}` })}${gear()}</header>
     ${week()}${morning}${all ? `<section class="finish"><h2>${name} дууслаа</h2>${rec.length ? `<p>Шинэ дээд амжилт: ${rec.map(id => esc(s.exercises[id].name)).join(', ')}.</p>` : ''}<p class="dim">${t.next ? `Дараагийнх нь ${SESSIONS[t.next.session]}, ${when(t.next.date).toLowerCase()}.` : ''}</p></section>` : ''}
     <section class="list"><h2 class="head">Өнөөдрийн дасгал</h2>${t.items.map(exRow).join('')}
     ${btn('open', `${icon(I.plus)}Өөр дасгал нэмэх`, { cls: 'add', v: 'pick|today' })}</section>
     ${up ? `<div class="dock">${restPill()}${btn('pick', `${t.mine.length ? 'Үргэлжлүүлэх' : 'Дасгалаа эхлэх'}`, { cls: 'main', v: up.ex })}</div>` : restPill(true) && `<div class="dock">${restPill(true)}</div>`}
-    ${swap}${food()}${worst()}${later}${learning()}`;
+    ${swap}${food()}${worst()}${planAlert()}${later}${learning()}`;
   },
 
   body() {
@@ -281,9 +290,9 @@ const views = {
     const r = a.rank, T = r.total, ids = Object.keys(a.lifts).sort((x, y) => a.lifts[y].progress - a.lifts[x].progress);
     const part = (n, x, sub) => x ? `<div class="part"><p><b>${n}</b><span>${x.name}</span></p>${bar(x.progress, `${x.name}, дараагийн түвшний ${fmt(x.progress * 100)}%`)}<small>${sub}</small></div>` : '';
     return `<header class="bar-top"><h1>Хүч</h1>${gear()}</header>
-    ${T ? `<section class="rank first">${wolf(T.next ? T.progress : 1, { cls: 'large', blood: ids.some(i => a.lifts[i].custom && a.lifts[i].status === 'done') || recordsToday().length > 0, label: `${T.next || T.name} түвшин хүртэл ${fmt(T.progress * 100)}%` })}<div><h2 class="num">${T.name}</h2><p>${T.next ? `${T.next} хүртэл ${fmt(T.progress * 100)}% явлаа` : 'Хамгийн дээд түвшин'}</p></div>
+    ${T ? `<section class="rank first">${wolf(T.next ? T.progress : 1, { art: 'alpha', cls: 'large', blood: ids.some(i => a.lifts[i].custom && a.lifts[i].status === 'done') || recordsToday().length > 0, label: `${T.next || T.name} түвшин хүртэл ${fmt(T.progress * 100)}%` })}<div><h2 class="num">${T.name}</h2><p>${T.next ? `${T.next} хүртэл ${fmt(T.progress * 100)}% явлаа` : 'Хамгийн дээд түвшин'}</p></div>
       <ol class="levels">${E.LEVELS.map((n, i) => `<li ${i === T.index ? 'aria-current="step"' : ''} class="${i < T.index ? 'got' : ''}">${n}</li>`).join('')}</ol></section>
-    ` : `<section class="rank first">${wolf(0, { cls: 'large' })}<h2 class="num">Rank</h2><p>Эхний дасгалаа бүртгэхэд түвшин чинь гарна.</p></section>`}
+    ` : `<section class="rank first">${wolf(0, { art: 'alpha', cls: 'large' })}<h2 class="num">Rank</h2><p>Эхний дасгалаа бүртгэхэд түвшин чинь гарна.</p></section>`}
     <section><h2 class="head">100 кг-ийн клуб</h2>${Object.keys(s.exercises).filter(i => s.exercises[i].club).map(club).join('')}<p class="dim">«Бэлэн» гэдэг нь тооцоолсон 1RM 100 кг хүрсэн, «Орсон» гэдэг нь 100 кг-ыг үнэхээр өргөсөн.${Object.values(a.lifts).some(l => l.club && l.club.status !== 'done' && !l.club.eta) ? ' Өсөлт хэмжигдмэгц хүрэх хугацаа нь гарна.' : ''}</p></section>
     ${figPanel()}
     <section class="list"><h2 class="head">Бүх дасгал${btn('open', 'Нэмэх', { cls: 'link', v: 'pick|look' })}</h2>${ids.map(id => { const l = a.lifts[id]; return `<button type="button" class="row lift-row ${hue(s.exercises[id])}" data-a="open" data-v="ex|${esc(id)}" data-key="l-${esc(id)}"><span><b>${esc(s.exercises[id].name)}</b>${bar(l.progress, `Зорилтын ${fmt(l.progress * 100)}%`)}</span><em>${kg1(l.now)}<small>/ ${n2(l.goal)} кг</small></em>${icon(I.go)}</button>`; }).join('') || '<p class="dim">Бүртгэсэн дасгал алга.</p>'}</section>
@@ -292,12 +301,14 @@ const views = {
   },
 
   coach() {
-    const ready = S.syncStatus().state !== 'off', ask = ['Одоо намайг юу хамгийн их саатуулж байна?', 'Bench press-ээ яаж өсгөх вэ?', 'Өнөөдөр юу идвэл зорилтдоо хүрэх вэ?', 'Хөтөлбөрөөс минь юуг нь өөрчлөх вэ?'];
+    const ready = C.hasKey() || S.syncStatus().state !== 'off', br = C.briefOf(today), ask = ['Одоо намайг юу хамгийн их саатуулж байна?', 'Bench press-ээ яаж өсгөх вэ?', 'Өнөөдөр юу идвэл зорилтдоо хүрэх вэ?', 'Хөтөлбөрөөс минь юуг нь өөрчлөх вэ?'];
     return `<header class="bar-top"><h1>Зөвлөгч</h1>${gear()}</header>
-    ${chat.length ? '' : `<section class="first"><p>Жин, хоол, нойр, сүүлийн 14 хоногийн сетийг чинь уншаад хариулна. Түлхүүр, бүртгэл хэрэггүй.</p>${ready ? '' : `<p class="dim">Серверт холбогдоход шууд ажиллана.</p>${btn('open', 'Сервертэй холбох', { v: 'settings' })}`}</section>`}
+    ${ready || chat.length ? '' : `<section class="first"><p>Датаг чинь уншаад юу болохгүй байгааг, яаж засахыг хэлнэ. Серверт холбогдоход шууд ажиллана.</p>${btn('open', 'Сервертэй холбох', { v: 'settings' })}</section>`}
+    ${ready && !a.empty && !chat.length ? `<section class="first brief"><h2 class="head">Өнөөдрийн дүгнэлт${br && !thinking ? btn('brief', 'Шинэчлэх', { cls: 'link' }) : ''}</h2>${thinking ? '<p class="dim wait">Датаг чинь шинжилж байна…</p>' : br ? `<div class="said">${esc(br.text)}</div>` : `<p class="dim">${briefError ? esc(briefError) : 'Юу болохгүй байгааг, яагаад, яаж засахыг хэлнэ.'}</p>${btn('brief', 'Дүгнэлт гаргах')}`}</section>` : ''}
     <div class="chat" aria-live="polite">${chat.map(m => `<p class="${m.role}">${esc(m.text)}</p>`).join('')}${busy ? '<p class="model wait">Датаг чинь уншиж байна…</p>' : ''}</div>
-    ${ready && !chat.length ? `<section class="first list">${ask.map(q => row('ask', q, q, '')).join('')}</section>` : ''}
+    ${ready && !chat.length ? `<section class="list"><h2 class="head">Асуух</h2>${ask.map(q => row('ask', q, q, '')).join('')}</section>${planPanel()}` : ''}
     ${ready ? `<div class="dock">${form('ask', `<div class="glass composer"><textarea name="q" rows="1" placeholder="Асуултаа бич" aria-label="Асуулт">${esc(val('ask', 'q', ''))}</textarea><button class="round send" aria-label="Асуух" ${busy ? 'disabled' : ''}>${icon(I.send)}</button></div>`)}</div>` : ''}
+    ${chat.length ? btn('newchat', 'Шинэ яриа') : row('open', 'gemini', 'AI загвар', C.hasKey() ? 'Gemini, чиний Google эрхээр' : 'Cloudflare. Gemini холбож болно').replace('class="row', 'class="row solo')}
     <section><details class="more"><summary>Тооцооны ${Object.keys(SOURCES).length} эх сурвалж</summary>${Object.values(SOURCES).map(([n, t, u]) => `<article class="source"><h3><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a></h3><p>${esc(t)}</p></article>`).join('')}</details></section>`;
   },
 
@@ -305,7 +316,7 @@ const views = {
     const head = `<header class="bar-top"><h1>Дэвтэр</h1>${gear()}</header><div class="switch" role="group" aria-label="Дэвтрийн хэсэг">${[['log', 'Түүх'], ['plan', 'Хөтөлбөр']].map(([k, n]) => btn('seg', n, { cls: 'seg', v: k, more: `aria-pressed="${seg === k}"` })).join('')}</div>`;
     if (seg === 'plan') {
       const p = planOf();
-      return `${head}<section class="first"><h2 class="head">Долоо хоног</h2>${form('week', [1, 2, 3, 4, 5, 6, 0].map(d => `<label class="day"><span>${WD[d]}</span><select name="${d}" data-c="week">${[['', 'Амралт'], ...Object.entries(SESSIONS)].map(([k, n]) => `<option value="${k}" ${(p.days[d] || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join(''))}</section>
+      return `${head}${planPanel().replace('<section>', '<section class="first">')}<section><h2 class="head">Долоо хоног</h2>${form('week', [1, 2, 3, 4, 5, 6, 0].map(d => `<label class="day"><span>${WD[d]}</span><select name="${d}" data-c="week">${[['', 'Амралт'], ...Object.entries(SESSIONS)].map(([k, n]) => `<option value="${k}" ${(p.days[d] || '') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`).join(''))}</section>
       <section class="list"><h2 class="head">Дасгалууд</h2>${Object.entries(SESSIONS).map(([k, n]) => { const l = p.sessions[k] || []; return row('open', `session|${k}`, n, l.map(i => esc(s.exercises[i.ex]?.name)).filter(x => x !== '').join(', ') || 'Дасгал алга', `${l.reduce((x, i) => x + i.sets, 0)} сет`); }).join('')}</section>
       <section class="list"><h2 class="head">Өөрийн дасгал${btn('open', 'Нэмэх', { cls: 'link', v: 'custom' })}</h2>${Object.entries(s.exercises).filter(([id]) => id.startsWith('c-')).map(([id, e]) => row('open', `custom|${id}`, esc(e.name), e.direct.map(m => MUSCLES[m]).join(', '))).join('') || '<p class="dim">Жагсаалтад байхгүй дасгалаа энд нэмнэ.</p>'}</section>`;
     }
@@ -402,6 +413,12 @@ const sheets = {
     : `${btn('link', busy ? 'Бэлдэж байна…' : at ? 'Дахин холбох' : 'Эхлэх', { cls: at ? 'btn' : 'main', v: 'ingest', more: busy ? 'disabled' : '' })}${at ? '<p class="dim">Дахин холбовол өмнөх Shortcut ажиллахаа болино.</p><a class="btn" href="shortcuts://run-shortcut?name=Garou">Одоо шинэчлэх</a>' : ''}`}
     <p class="dim">Дата ирэхгүй бол iPhone-ийн Settings, Health, Data Access &amp; Devices, Shortcuts дээр бүгдийг асаа.</p>`;
   },
+  gemini() {
+    return `${title('AI загвар')}${C.hasKey() ? `<p class="linked"><b>Gemini холбогдсон.</b> Өдрийн эрх нь дуусвал Cloudflare өөрөө орлоно.</p>${btn('keyoff', 'Салгах')}` : `<p>Одоо Cloudflare дээрх Gemma ажиллаж байна. Хүсвэл Google-ийн Gemini-г үнэгүй эрхээр нь холбож, хариултыг нь харьцуулж болно.</p>
+    <ol class="setup"><li><h3>Gmail-ээрээ орж key авах</h3><p>Нээгдэх хуудсанд Google эрхээрээ нэвтрээд <b>Create API key</b>, дараа нь <b>Copy</b> дар.</p><a class="main" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google нээх</a></li>
+    <li><h3>Буцаж ирээд холбох</h3><p>Key-г өөрөө уншиж, шалгаад хадгална.</p>${btn('pastekey', busy ? 'Шалгаж байна…' : 'Хуулсан key-г холбох', { more: busy ? 'disabled' : '' })}</li></ol>
+    <p class="dim">Google зөвхөн Gmail-ээр нэвтрүүлээд key-г өөрөө өгдөг зам гаргаагүй тул энэ нэг удаагийн хуулалт үлдэж байна. Key энэ утсанд л хадгалагдана. Үнэгүй эрхээр илгээсэн жин, хоол, дасгалын тоог Google бүтээгдэхүүнээ сайжруулахад ашигладаг.</p>`}`;
+  },
   widget() {
     return `${title('Lock screen widget')}${keys?.widget ? `<ol class="setup"><li><h3>Scriptable-д тавих</h3><p>App Store-оос <b>Scriptable</b> суулгасан байх ёстой. Код хуулагдаж, хоосон script нээгдэнэ. Тэнд <b>Paste</b> хийгээд нэрийг нь Garou болго.</p><a class="main" href="scriptable:///add" data-a="copy" data-v="widget">Код хуулаад нээх</a></li>
     <li><h3>Lock screen дээр гаргах</h3><p>Lock screen дээр удаан дараад <b>Customize</b>, <b>Lock Screen</b>, <b>Add Widgets</b>, <b>Scriptable</b>. Нэмсэн widget дээрээ дараад Script-д нь Garou-г сонго.</p></li></ol>` : `<p>Өнөөдрийн дасгал, үлдсэн илчлэг, уураг утсаа онгойлгохгүйгээр харагдана.</p>${btn('link', busy ? 'Бэлдэж байна…' : 'Эхлэх', { cls: 'main', v: 'widget', more: busy ? 'disabled' : '' })}<p class="dim">Өмнө нэмсэн widget байвал кодыг нь дахин тавих хэрэгтэй болно.</p>`}`;
@@ -424,13 +441,13 @@ const ago = t => { const m = Math.round((Date.now() - t) / 6e4); return m < 1 ? 
 // The connect QR opens Safari, but the installed app has its own storage: Safari only hands the code over. The part after # is never sent to a server.
 const code = decodeURIComponent(location.hash).match(/^#(https:\/\/[^\s~]+)~([\w-]{43})$/)?.slice(1).join(' ');
 if (code) history.replaceState(null, '', location.pathname);
-const handOver = () => `<header class="hello">${wolf(0.62)}<h1>Garou</h1><p>Холбох кодоо хуулаад Home Screen дээрх Garou аппдаа тавина.</p></header>
+const handOver = () => `<header class="hello">${wolf(1, { art: 'alpha' })}<h1>Garou</h1><p>Холбох кодоо хуулаад Home Screen дээрх Garou аппдаа тавина.</p></header>
   ${btn('copy', 'Код хуулах', { cls: 'main', v: 'code' })}
   <ol><li>Garou-г суулгаагүй бол эхлээд Safari-ийн Share, <b>Add to Home Screen</b>-ийг дар.</li><li>Home Screen дээрх <b>Garou</b> icon-оос аппаа нээ.</li><li><b>Серверээс татах</b>, <b>Хуулсан кодоор холбох</b> дараад Paste-ийг зөвшөөр.</li></ol>
   <p class="dim">Код нь нууц үг шиг, хүнд бүү өг.</p>`;
 
 function start() {
-  return `<header class="hello">${wolf(0.62)}<h1>Garou</h1><p>Өнөөдөр юу өргөх, юу идэхийг датанаас чинь бодож хэлнэ.</p></header>
+  return `<header class="hello">${wolf(1, { art: 'alpha' })}<h1>Garou</h1><p>Өнөөдөр юу өргөх, юу идэхийг датанаас чинь бодож хэлнэ.</p></header>
   ${form('start', `${choice('start', 'sex', 'Хүйс', 'm', [['m', 'Эрэгтэй'], ['f', 'Эмэгтэй']])}<div class="two">${field('start', 'born', 'Төрсөн он', '', 'inputmode="numeric"')}${field('start', 'height', 'Өндөр, см', '')}${field('start', 'kg', 'Одоогийн жин, кг', '')}${field('start', 'goalKg', 'Хүрэх жин, кг', '')}</div>${choice('start', 'mode', 'Одоо юунд анхаарах вэ?', 'gain', MODE)}${save('Эхлэх')}`)}
   <details class="set-part from-server" data-key="server"><summary><b>Серверээс татах</b><small>Өмнө нь ашиглаж байсан бол</small></summary><div><p>Профайл, дасгал, хэмжилт чинь серверээс ирнэ. Дээрхийг бөглөх хэрэггүй.</p>${btn('pastecode', 'Хуулсан кодоор холбох', { cls: 'main' })}<details><summary>Гараар бичих</summary>${serverForm()}</details></div></details>
   <label class="btn file">Нөөцөөс сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label><p class="dim">Дата энэ утсанд хадгалагдана. Бүртгэл үүсгэх шаардлагагүй.</p>`;
@@ -439,7 +456,7 @@ function start() {
 // ---------- render ----------
 const TABS = { today: ['Өнөөдөр', I.today], body: ['Бие', I.body], power: ['Хүч', I.power], coach: ['Зөвлөгч', I.coach], book: ['Дэвтэр', I.book] };
 function render() {
-  read(); wolves = 0;
+  read();
   document.body.classList.toggle('new', !s.profile || !!code);
   morph($('#view'), code ? handOver() : s.profile ? views[tab]() : start());
   morph($('#nav'), s.profile && !code ? Object.entries(TABS).map(([k, [n, i]]) => `<button type="button" data-a="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(i)}<span>${n}</span></button>`).join('') : '');
@@ -451,7 +468,7 @@ function render() {
 }
 const open = (...x) => { stack.push(x); render(); $('#panel').scrollTop = 0; };
 const back = () => { stack.pop(); render(); };
-const go = t => { if (t === tab) return scrollTo({ top: 0, behavior: 'smooth' }); scrolls[tab] = scrollY; tab = t; render(); scrollTo(0, scrolls[t] || 0); };
+const go = t => { if (t === tab) return scrollTo({ top: 0, behavior: 'smooth' }); scrolls[tab] = scrollY; tab = t; render(); scrollTo(0, scrolls[t] || 0); if (t === 'coach') brief(); };
 
 let hide, undo;
 function toast(text, fn) {
@@ -566,6 +583,13 @@ function lift(f, ex) {
   if (!ok(reps, 1, 100) || reps % 1) return bad(f, 'reps', 'Давталтаа бүхэл тоогоор бич.');
   return { kg, reps, rir: Number(pick(f, 'rir')) };
 }
+let thinking = false, briefError = '';
+async function brief(again) { // once a day, by itself, when the coach is opened
+  if (thinking || a.empty || !(C.hasKey() || S.syncStatus().state !== 'off') || !again && C.briefOf(today)) return;
+  thinking = true; briefError = ''; render();
+  try { await C.brief(s, today); } catch (e) { briefError = e.message; }
+  thinking = false; render();
+}
 async function ask(q) {
   chat.push({ role: 'user', text: q }); busy = true; render();
   scrollTo({ top: $('.chat').offsetTop + $('.chat').offsetHeight - innerHeight / 2, behavior: 'smooth' });
@@ -576,6 +600,7 @@ async function ask(q) {
 
 // ---------- taps ----------
 const acts = {
+  brief: () => brief(true), newchat() { chat = []; render(); scrollTo(0, 0); },
   tab: go, back, seg(v) { seg = v; render(); }, shade(v) { shade = v; render(); }, more() { keep({ more: (ui.more || 30) + 30 }); render(); },
   open(v) { const i = v.indexOf('|'); find = ''; i < 0 ? open(v) : open(v.slice(0, i), v.slice(i + 1)); },
   step(_v, el) {
@@ -594,6 +619,10 @@ const acts = {
     else if (use === 'look') { stack.pop(); open('ex', id); }
     else if (use === 'past') { stack.pop(); open('set', `new:${id}:${addDays(today, -1)}`); }
     else { stack.pop(); savePlan(p => (p.sessions[use.slice(5)] ||= []).push({ ex: id, sets: 2 })); render(); }
+  },
+  fixplan(v) {
+    const f = review().items[+v], old = structuredClone(planOf()); if (!f?.change) return;
+    saveProfile({ plan: f.change.plan }); toast(`${f.change.label}: болсон.`, () => saveProfile({ plan: old }));
   },
   plan(v) {
     const [k, n, what] = v.split('|'), i = +n, l0 = planOf().sessions[k];
@@ -623,6 +652,13 @@ const acts = {
       }
     } catch (e) { toast(e.message); } finally { busy = false; render(); }
   },
+  async pastekey() {
+    let key; try { key = (await navigator.clipboard.readText()).trim(); } catch { return toast('Дахин дараад гарч ирэх Paste-ийг зөвшөөр.'); }
+    busy = true; render();
+    try { await C.connectKey(key); toast('Gemini холбогдлоо.'); back(); brief(true); } catch (e) { toast(e.message); }
+    busy = false; render();
+  },
+  keyoff() { C.setKey(''); toast('Gemini салгагдлаа. Cloudflare ажиллана.'); render(); },
   async pastecode() {
     let text; try { text = await navigator.clipboard.readText(); } catch { return toast('Дахин дараад гарч ирэх Paste-ийг зөвшөөр.'); }
     const [url, token] = text.trim().split(/\s+/); if (!token) return toast('Хуулсан зүйл чинь холбох код биш байна. QR-аа дахин уншуулаад «Код хуулах»-ыг дар.');

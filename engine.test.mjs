@@ -65,6 +65,8 @@ test('double progression', () => {
   let t = E.nextTarget(s(7), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [80, 8]);
   t = E.nextTarget(s(9), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [82.5, 4]);
   assert.equal(E.nextTarget([], 'bench', ex, '2026-12-31'), null);
+  for (const x of [E.nextTarget(s(2, 90), 'bench', ex, '2026-12-31'), E.nextTarget([], 'bench', ex, '2026-12-31', { kg: 90, reps: 2 })]) { // a heavy double becomes a set inside the range, no harder than it was
+    assert.equal(x.reps, 5); assert.ok(x.eased && x.kg < 90 && x.kg % 2.5 === 0); const c = { rir: 0 }; assert.ok(E.e1rm({ kg: x.kg, reps: 5, ...c }, ex, {}) <= E.e1rm({ kg: 90, reps: 2, ...c }, ex, {})); }
 });
 
 test('Health text from the Shortcut', () => {
@@ -192,4 +194,23 @@ test('columns from the Health shortcut', () => {
   assert.deepEqual(E.parseHealth(text).days, { '2026-12-30': { kg: 70.4, fat: 15.2, steps: 9120, kcal: 2500, protein: 120.5 }, '2026-12-29': { kcal: 2510 } });
   assert.throws(() => E.parseHealth('@@type\n\n@@start\n\n@@value\n\n@@unit\n'), /Data Access/);
   assert.throws(() => E.parseHealth('@@type\nWeight\nSteps\n@@start\n2026-12-30\n@@value\n70\n@@unit\nkg'), /дутуу/);
+});
+
+test('plan review: judges the split, and every offered change fixes what it names', () => {
+  const X = E.EXERCISES, plan = E.DEFAULT_PLAN, before = JSON.stringify(plan), r = E.reviewPlan(plan, X), find = (q, re) => q.items.find(i => re.test(i.title));
+  assert.ok(r.keep); assert.equal(r.weekly.chest, 12); assert.equal(r.weekly.calves, 4); assert.equal(r.days.find(d => d.session === 'upper').sets, 22);
+  for (const re of [/^Overhead press/, /^Deadlift/, /доод хязгаар/, /урт/]) { const i = find(r, re); assert.ok(i?.change, String(re)); assert.ok(!find(E.reviewPlan(i.change.plan, X), re), `${re} is still there after its change`); for (const x of i.src) assert.ok(E.SOURCES[x]); }
+  const sets = p => Object.values(p.sessions).flat().reduce((n, i) => n + i.sets, 0);
+  assert.equal(sets(find(r, /урт/).change.plan), sets(plan)); assert.equal(sets(find(r, /^Deadlift/).change.plan), sets(plan)); assert.equal(JSON.stringify(plan), before);
+  const poor = E.reviewPlan({ days: { 1: 'push', 2: 'upper' }, sessions: { push: plan.sessions.push, upper: plan.sessions.upper } }, X);
+  assert.ok(!poor.keep); assert.ok(find(poor, /дутуу/)); assert.ok(find(poor, /Дараалсан/)); assert.deepEqual(E.reviewPlan({ days: {}, sessions: {} }, X).items, []);
+});
+
+test('plan review: a 100 kg lift after its own muscles are tired is moved first', () => {
+  const l = ids => ids.split(' ').map(ex => ({ ex, sets: 2 })), X = E.EXERCISES, plan = { days: { 1: 'push', 4: 'push' }, sessions: { push: l('cablelateral fly dbpress pushdown bench') } };
+  const f = E.reviewPlan(plan, X).items.find(i => /^Bench press хэт/.test(i.title)); assert.equal(f.level, 'bad');
+  assert.equal(f.change.plan.sessions.push[0].ex, 'bench'); assert.equal(f.change.plan.sessions.push.length, 5); assert.ok(!E.reviewPlan(f.change.plan, X).items.some(i => /хэт сүүлд/.test(i.title)));
+});
+test('plates per side', () => {
+  assert.deepEqual(E.plates(77.5, 'bench'), [25, 2.5, 1.25]); assert.deepEqual(E.plates(100, 'squat'), [25, 15]); assert.equal(E.plates(71, 'bench'), null); assert.equal(E.plates(20, 'bench'), null); assert.equal(E.plates(80, 'fly'), null);
 });

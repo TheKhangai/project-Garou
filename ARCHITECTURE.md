@@ -7,7 +7,7 @@ Cronometer ┐                      ┌── Scriptable lock screen widget (rea
 OKOK scale ├→ Apple Health → iOS Shortcut ─POST /v1/health→ Worker + D1 ─GET /v1/widget┘
 iPhone     ┘                                         ↑↓ POST /v1/sync
                               PWA: ui.js → store.js (phone first, works offline) → engine.js
-                                        └→ coach.js → store.js → Worker → Workers AI (free, no key)
+                                        └→ coach.js → store.js → Worker → Workers AI (free, no key), or Gemini with the user's own key
 ```
 
 | Part | Job | May import |
@@ -62,6 +62,8 @@ deleteServerData() -> Promise
 
 ## coach.js
 ```
+hasKey(), setKey(key), connectKey(key)           // optional Gemini key, on this phone only; without it or past its quota the Worker answers
+briefOf(today), brief(state, today)              // the once-a-day summary
 ask(state, messages: [{ role: 'user' | 'model', text }]) -> Promise<string>   // throws Error(Mongolian text)
 ```
 

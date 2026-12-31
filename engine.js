@@ -59,6 +59,9 @@ export const SOURCES = {
   single: ['Hermann et al. 2025, Med Sci Sports Exerc', '42 туршлагатай хүн, дасгал бүрд нэг сет, долоо хоногт 2 удаа: 8 долоо хоногт булчин, хүч хоёулаа нэмэгдсэн.', 'https://doi.org/10.1249/MSS.0000000000003728'],
   rir: ['Refalo et al. 2024, J Sports Sci', 'Failure хүртэл болон 1–2 RIR үлдээхэд гуяны өсөлт ижил, ядаргаа нь failure дээр илүү.', 'https://doi.org/10.1080/02640414.2024.2321021'],
   load: ['Schoenfeld et al. 2017, J Strength Cond Res', '21 судалгаа. Failure хүртэл хийвэл хөнгөн, хүнд жин булчинг адил өсгөнө. Хүчинд хүнд жин илүү.', 'https://doi.org/10.1519/JSC.0000000000002200'],
+  session: ['Remmert et al. 2025, SportRxiv', 'Мета-регресс, хэвлэгдээгүй preprint. Нэг өдөрт хүчинд 2 орчим шууд сет, булчинд 11 орчим сетээс цааш нэмэлт ашиг илрээгүй.', 'https://doi.org/10.51224/SRXIV.537'],
+  order: ['Nunes et al. 2021, Eur J Sport Sci', '11 судалгаа. Дасгалын эхэнд хийсэн хөдөлгөөний хүч илүү өснө. Булчингийн өсөлтөд дараалал нөлөөлөөгүй.', 'https://doi.org/10.1080/17461391.2020.1733672'],
+  split: ['Ramos-Campo et al. 2024, J Strength Cond Res', '14 судалгаа, 392 хүн. Нийт сет ижил бол split, full body хоёрын хүч, булчингийн өсөлт ижил.', 'https://doi.org/10.1519/JSC.0000000000004774'],
   freq: ['Schoenfeld et al. 2019, J Sports Sci', '25 судалгаа. Нийт сет ижил бол долоо хоногт хэдэн удаа хуваах нь булчинд бараг хамаагүй.', 'https://doi.org/10.1080/02640414.2018.1555906'],
   rest: ['Singer et al. 2024, Front Sports Act Living', '9 судалгаа. Сет хооронд 60 секундээс илүү амрах нь бага зэрэг дээр, 90 секундээс цааш ялгаа илрээгүй.', 'https://doi.org/10.3389/fspor.2024.1429789'],
   protein: ['Morton et al. 2018, Br J Sports Med', '49 судалгаа, 1863 хүн. Өдөрт 1.6 г/кг-аас дээш уураг нэмэлт ашиг өгөөгүй.', 'https://doi.org/10.1136/bjsports-2017-097608'],
@@ -178,17 +181,23 @@ export function strengthHistory(sets, exId, exercises, ctx) {
 
 // Double progression: add reps until the top of the range, then add weight.
 export function nextTarget(sets, exId, ex, today, baseline) {
-  const past = sets.filter(s => s.ex === exId && s.date < today);
-  if (!past.length) return baseline ? { date: null, last: [], kg: baseline.kg, reps: baseline.reps } : null;
+  const past = sets.filter(s => s.ex === exId && s.date < today), [lo, hi] = ex.range;
+  // two or more reps short of the range is a test, not a growth set: same strength, written as a lighter set one rep into the range
+  const fit = t => {
+    if (t.reps >= lo - 1 || ex.bw) return t;
+    const step = t.kg >= 40 ? 2.5 : 1.25, kg = writtenLoad(totalLoad(t.kg, ex) * repFactor(t.reps, ex.reps) / repFactor(lo + 1, ex.reps), ex);
+    return { ...t, kg: Math.max(step, Math.floor(kg / step + 1e-9) * step), reps: lo + 1, eased: true };
+  };
+  if (!past.length) return baseline ? fit({ date: null, last: [], kg: baseline.kg, reps: baseline.reps }) : null;
   const date = past.reduce((a, s) => s.date > a ? s.date : a, '');
   const last = past.filter(s => s.date === date);
   const top = last.reduce((a, s) => s.kg > a.kg || (s.kg === a.kg && s.reps > a.reps) ? s : a);
-  const [lo, hi] = ex.range;
   if (top.reps >= hi) {
     const step = top.kg >= 40 ? 2.5 : 1.25;
     return { date, last, kg: top.kg + Math.max(step, Math.round(top.kg * 0.025 / step) * step), reps: lo };
   }
-  return { date, last, kg: top.kg, reps: top.reps + 1 };
+  const f = fit({ date, last, kg: top.kg, reps: top.reps });
+  return f.eased ? f : { ...f, reps: top.reps + 1 };
 }
 
 // ---------- the analysis ----------
@@ -455,12 +464,88 @@ export const DEFAULT_PLAN = {
   sessions: {
     push: two('bench smithincline fly dbpress cablelateral pushdown ohext'),
     pull: two('pulldown widerow cablerow curl hammer supination'),
-    legs: two('squat legpress legext legcurl adduction smithcalf crunch'),
-    upper: two('smithincline pulldown fly cablerow cablelateral ohext curl'),
-    lower: two('sldl legpress legcurl legext adduction smithcalf crunch'),
+    legs: two('squat sldl legpress legext legcurl adduction smithcalf crunch'),
+    upper: two('bench smithincline fly dbpress cablelateral ohext pulldown widerow cablerow curl supination'),
+    lower: two('squat sldl legpress legext legcurl adduction smithcalf crunch'),
   },
 };
 const weekday = date => (dayNum(date) + 4) % 7;
+
+// Plates for one side of a 20 kg bar; null when the written weight is not a bar or the plates cannot make it
+const BARBELL = ['bench', 'incline', 'ohp', 'squat', 'deadlift', 'rdl', 'row'];
+export function plates(kg, id) {
+  if (!BARBELL.includes(id) || !(kg > BAR)) return null;
+  let left = (kg - BAR) / 2; const out = [];
+  for (const p of [25, 20, 15, 10, 5, 2.5, 1.25]) while (left >= p - 1e-9) { out.push(p); left -= p; }
+  return left < 1e-9 ? out : null;
+}
+
+// ---------- plan review ----------
+// Judges the written plan itself, so it works before anything is logged. A change carries the whole new plan, ready to save.
+const STAND_IN = { ohp: ['dbpress'], deadlift: ['sldl', 'rdl'], bench: ['dbbench', 'chestmachine', 'incline'], squat: ['hack', 'legpress'] };
+const SMALL = ['traps', 'forearms', 'adductors'];
+export function reviewPlan(plan, exercises) {
+  const days = Object.entries(plan.days).map(([d, k]) => ({ d: (+d + 6) % 7, k, list: (plan.sessions[k] || []).filter(i => exercises[i.ex]) })).filter(x => x.list.length).sort((a, b) => a.d - b.d);
+  const items = [], out = { items, weekly: Object.fromEntries(Object.keys(MUSCLES).map(m => [m, 0])), days: [] };
+  if (!days.length) return out;
+  const add = (level, title, detail, action, src, change) => items.push({ area: 'plan', level, title, detail, action, src, change });
+  const edit = fn => { const p = structuredClone(plan); fn(p.sessions); return p; }, names = l => l.map(m => MUSCLES[m]).join(', ');
+  const hits = {}; // muscle -> days with at least two sets for it
+  for (const x of days) {
+    x.sets = x.list.reduce((n, i) => n + i.sets, 0); x.load = {};
+    for (const i of x.list) for (const [l, w] of [[exercises[i.ex].direct, 1], [exercises[i.ex].indirect, 0.5]]) for (const m of l) x.load[m] = (x.load[m] || 0) + i.sets * w;
+    for (const m in x.load) { out.weekly[m] += x.load[m]; if (x.load[m] >= 2) (hits[m] ||= []).push(x.d); }
+    out.days.push({ session: x.k, sets: x.sets, minutes: Math.round((x.sets * 2.75 + 8) / 5) * 5 }); // 45 s of work and 2 min of rest per set, 8 min to warm up
+  }
+  const main = Object.keys(MUSCLES).filter(m => !SMALL.includes(m)), v = out.weekly;
+  const low = main.filter(m => v[m] < 4), edge = main.filter(m => v[m] >= 4 && v[m] < 5), high = main.filter(m => v[m] > 20), once = main.filter(m => v[m] >= 4 && (hits[m]?.length || 0) < 2);
+  const sound = !low.length && !high.length && !once.length;
+  out.keep = sound;
+  if (sound) add('good', 'Split-ээ солих шаардлагагүй', `Гол булчин бүр долоо хоногт 2 удаа, ${fmt(Math.min(...main.map(m => v[m])))}–${fmt(Math.max(...main.map(m => v[m])))} сет авч байна. Нийт сет ижил бол split-ийн төрөл өсөлтийг өөрчилдөггүй.`, 'Split биш, доорх жижиг зүйлсийг зас.', ['split', 'volume', 'freq']);
+  if (low.length) add('bad', 'Зарим булчинд сет дутуу', `Долоо хоногт 4 сет хүрэхгүй: ${names(low)}.`, 'Тэр булчинд нэг дасгал нэм.', ['volume']);
+  if (high.length) add('warn', 'Зарим булчинд сет хэт олон', `20-оос дээш: ${names(high)}.`, 'Сет хасаад үлдсэнийг нь failure-т ойр хий.', ['volume']);
+  if (once.length) add('warn', 'Долоо хоногт нэг л удаа', `${names(once)}. Сетийг нь хоёр өдөрт хуваавал нэг өдрийн сүүлийн ядарсан сет багасна.`, 'Нэг дасгалыг нь өөр өдөр лүү зөө.', ['freq', 'session']);
+
+  const muscles = i => [...exercises[i.ex].direct, ...exercises[i.ex].indirect];
+  const late = {}; // a 100 kg lift done after sets that already tired its muscles
+  for (const x of days) x.list.forEach((i, n) => {
+    if (!exercises[i.ex].club) return;
+    const tired = x.list.slice(0, n).filter(o => !exercises[o.ex].club && exercises[o.ex].direct.some(m => muscles(i).includes(m))).reduce((t, o) => t + o.sets, 0);
+    if (tired >= 4) (late[i.ex] ||= []).push({ x, n, tired });
+  });
+  for (const [id, l] of Object.entries(late)) add('bad', `${exercises[id].name} хэт сүүлд байна`, `${l.map(({ x, n, tired }) => `${SESSIONS[x.k]} өдөр ${n + 1}-р дасгал. Түүнээс өмнө ижил булчин ${tired} сет хийчихсэн`).join('. ')}. Эхэнд хийсэн хөдөлгөөний хүч илүү өсдөг, булчингийн өсөлтөд дараалал нөлөөлдөггүй.`,
+    `100 кг хүрэх гэж байгаа бол ${exercises[id].name}-ээ эхэнд нь хий. Эхний өдрүүдэд бусад дасгалын чинь жин бага зэрэг буурна, хэвийн.`, ['order'],
+    { label: 'Эхэнд нь тавих', plan: edit(S => { for (const { x } of l) { const t = S[x.k], [it] = t.splice(t.findIndex(i => i.ex === id), 1); t.unshift(it); } }) });
+
+  for (const [id, others] of Object.entries(STAND_IN)) { // the 100 kg lifts only grow if they are trained
+    if (!exercises[id]?.club || days.some(x => x.list.some(i => i.ex === id))) continue;
+    const spot = days.filter(x => x.list.some(i => others.includes(i.ex))).at(-1), old = spot?.list.find(i => others.includes(i.ex)).ex;
+    add('warn', `${exercises[id].name} хөтөлбөрт алга`, '100 кг-ийн клубт байгаа ч хийдэггүй дасгал. Хүч тухайн хөдөлгөөндөө л хамгийн сайн өсдөг.',
+      spot ? `${SESSIONS[spot.k]} өдрийн ${exercises[old].name}-ийг ${exercises[id].name}-ээр соль. ${days.some(x => x !== spot && x.k !== spot.k && x.list.some(i => i.ex === old)) ? 'Нөгөө өдөр нь хуучнаараа үлдэнэ. ' : ''}Техникээ сурах хүртэл хөнгөн эхэлж, 1–2 RIR үлдээ.` : 'Хөтөлбөртөө 2 сет нэм.', ['session'],
+      spot && { label: `${exercises[id].name} болгох`, plan: edit(S => { const l = S[spot.k], n = l.findIndex(i => i.ex === old), [it] = l.splice(n, 1); l.splice(exercises[l[0]?.ex]?.club ? 1 : 0, 0, { ...it, ex: id }); }) });
+  }
+  if (edge.length) {
+    const grow = []; for (const m of edge) for (const k of new Set(days.map(x => x.k))) { const i = plan.sessions[k].find(i => exercises[i.ex]?.direct.includes(m)); if (i && !grow.some(g => g.i === i)) grow.push({ k, i }); }
+    add('info', `${names(edge)}: доод хязгаар дээр`, 'Долоо хоногт 4 сет бол өсөлт дөнгөж илэрдэг хэмжээ. 5–10 нь хамгийн үр ашигтай.', 'Дасгал бүрд нь 1 сет нэм.', ['volume'],
+      { label: '1 сет нэмэх', plan: edit(S => { for (const { k, i } of grow) S[k].find(x => x.ex === i.ex).sets++; }) });
+  }
+  const long = days.filter(x => x.sets > 18).sort((a, b) => b.sets - a.sets)[0];
+  if (long) {
+    const compound = i => exercises[i.ex].indirect.length > 0, pull = i => exercises[i.ex].direct.some(m => ['back', 'rdelt', 'traps', 'biceps', 'forearms', 'hams'].includes(m));
+    const weave = l => { const a = l.filter(i => !pull(i)), b = l.filter(pull), r = []; while (a.length || b.length) r.push(...a.splice(0, 1), ...b.splice(0, 1)); return r; };
+    const now = [...plan.sessions[long.k]].sort((p, q) => !!exercises[q.ex]?.club - !!exercises[p.ex]?.club), sorted = [...weave(now.filter(i => exercises[i.ex] && compound(i))), ...weave(now.filter(i => exercises[i.ex] && !compound(i)))];
+    if (sorted.some((x, n) => x !== long.list[n])) add('warn', `${SESSIONS[long.k]} урт: ${long.sets} сет, ${out.days.find(d => d.session === long.k).minutes} минут орчим`, 'Сүүлд хийсэн дасгалын хүч хамгийн бага өснө. Түлхэх дасгалууд дараалбал triceps, мөр түрүүлж ядарна.',
+      'Том дасгалуудаа эхэнд, түлхэх, татахыг ээлжлүүл. Нэг хэсэг ажиллахад нөгөө нь амарна.', ['order'], { label: 'Дарааллыг засах', plan: edit(S => { S[long.k] = structuredClone(sorted); }) });
+  }
+  for (let n = 0; n < days.length; n++) { // same muscle, hard, two days in a row
+    const x = days[n], y = days[(n + 1) % days.length]; if (days.length < 2 || (y.d - x.d + 7) % 7 !== 1) continue;
+    const both = main.filter(m => (x.load[m] || 0) >= 4 && (y.load[m] || 0) >= 4);
+    if (both.length) add('warn', 'Дараалсан хоёр өдөр нэг булчин', `${SESSIONS[x.k]}, ${SESSIONS[y.k]}: ${names(both)}.`, 'Хооронд нь дор хаяж нэг өдөр завсарла, эсвэл өдрүүдийг соль.', ['freq']);
+  }
+  const over = days.flatMap(x => main.filter(m => x.load[m] > 11).map(m => `${SESSIONS[x.k]}: ${MUSCLES[m]}`));
+  if (over.length) add('warn', 'Нэг өдөрт хэт их сет', `11-ээс дээш: ${over.join(', ')}.`, 'Илүүг нь өөр өдөр лүү зөө.', ['session']);
+  return out;
+}
 
 export function todayPlan({ sets, profile, exercises }, today) {
   const plan = profile?.plan || DEFAULT_PLAN, session = plan.days[weekday(today)] || null, mine = sets.filter(s => s.date === today);
