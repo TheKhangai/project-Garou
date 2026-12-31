@@ -198,6 +198,12 @@ main > details.swap { margin: 12px 4px 0; }
 .slots { list-style: none; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; margin: 14px 0 8px; } #view .slots, #view .slots li { margin-bottom: 0; padding: 0; }
 .slot { display: grid; grid-template-columns: 1fr auto; align-items: center; width: 100%; min-height: 60px; padding: 8px 12px; border-radius: 16px; text-align: left; background: rgba(230, 229, 225, .06); color: #a9a8a7; } .slot span { grid-column: 1 / -1; font-size: 13px; } .slot b { font: 800 23px/1.1 var(--num); } .slot svg { color: var(--ink); width: 20px; height: 20px; }
 .slots .did .slot { background: rgba(230, 229, 225, .14); color: var(--ink); } .slots [aria-current] .slot { box-shadow: inset 0 0 0 2px var(--c, var(--ink)); color: var(--ink); }
-.go b { font: 650 17px/1.2 inherit; font-family: inherit; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .row em svg { width: 22px; height: 22px; color: var(--ink); }
+.row em svg { width: 22px; height: 22px; color: var(--ink); }
 main > .after { padding-bottom: 4px; } .after .row::after { display: none; } .last b { color: var(--ink); }
 p + .main, .setup p + .main { margin-top: 14px; } .main + p, .btn + p, .main + details { margin-top: 14px; }
+
+.more > summary { justify-content: space-between; color: var(--ink); font-weight: 600; font-size: 17px; } .more > summary::after { content: ''; width: 9px; height: 9px; margin-right: 4px; border: solid var(--ink2); border-width: 0 2px 2px 0; transform: rotate(45deg); } .more[open] > summary::after { transform: rotate(-135deg); } .more[open] > summary { margin-bottom: 10px; }
+main > section:has(> .more:only-child) { padding-block: 6px; } main > section:has(> .more[open]:only-child) { padding-bottom: 18px; }
+.need { margin-top: 14px; } .need p { display: flex; justify-content: space-between; } .need p span { color: var(--ink2); font-variant-numeric: tabular-nums; } .need .bar { margin: 8px 0 6px; } .need + .btn { margin-top: 16px; width: 100%; }
+.dock { grid-template-columns: minmax(0, 1fr); }
+.more h3.head { margin-top: 18px; }

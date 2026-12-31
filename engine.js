@@ -226,7 +226,7 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
   const full = eaten.filter(x => x[1] >= prior * 0.5); // below half: almost certainly a half-logged day
   out.skippedDays = eaten.length - full.length;
   const intakeOk = full.length >= 10;
-  out.enough.intake = intakeOk;
+  out.enough.intake = intakeOk; out.have = { kg: kgPts.length, food: full.length };
   const kcal = full.length ? mean(full.map(x => x[1])) : null;
   let tdee = prior, tdeeSe = priorSe;
   if (weightOk && intakeOk) {
