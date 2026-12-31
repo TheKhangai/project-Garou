@@ -202,6 +202,28 @@ export function nextTarget(sets, exId, ex, today, baseline) {
   return f.eased ? f : { ...f, reps: top.reps + 1 };
 }
 
+// Lifts to act on: at least six sessions over four weeks at the present number of sets, surely next to no gain and no new best in two weeks.
+// Counting only sessions at the present number of sets gives every change a fair trial before the next one.
+export function stalled({ sets, exercises, profile }, ctx, today) {
+  const planned = {}; for (const i of Object.values((profile.plan || DEFAULT_PLAN).sessions).flat()) planned[i.ex] = Math.min(planned[i.ex] ?? 99, i.sets);
+  return Object.keys(planned).filter(id => {
+    if (!exercises[id]) return false;
+    const count = {}; for (const s of sets) if (s.ex === id && s.date >= addDays(today, -83) && s.date <= today) count[s.date] = (count[s.date] || 0) + 1;
+    const full = sets.filter(s => count[s.date] >= planned[id]), h = strengthHistory(full, id, exercises, ctx), t = trend(h);
+    if (!t || t.n < 6 || t.span < 27 || dayNum(today) - h.at(-1)[0] > 14) return false;
+    const best = h.reduce((b, x) => x[1] > b[1] ? x : b);
+    return (t.slope + t.se / 1.73) * 7 < 0.0025 * best[1] && dayNum(today) - best[0] >= 14; // even the hopeful end of the estimate is under 0.25% a week
+  });
+}
+// One more set for at most two stalled lifts, while the muscle is still under ten sets a week and the lift under four a session
+function moreSets(plan, ids, exercises) {
+  const week = {}; for (const k of Object.values(plan.days)) for (const i of plan.sessions[k] || []) for (const m of exercises[i.ex]?.direct || []) week[m] = (week[m] || 0) + i.sets;
+  const all = p => Object.values(p.sessions).flat(), pick = ids.filter(id => exercises[id].direct.every(m => week[m] < 10) && all(plan).every(i => i.ex !== id || i.sets < 4)).slice(0, 2);
+  if (!pick.length) return null;
+  const next = structuredClone(plan); for (const i of all(next)) if (pick.includes(i.ex)) i.sets++;
+  return { ids: pick, plan: next };
+}
+
 // ---------- the analysis ----------
 // Food split: protein and fat by body weight, everything left goes to carbs. Grams per pound, the way lifters say it.
 export const MACRO = { p: 0.8, f: 0.3 }, LB = 2.20462;
@@ -221,7 +243,7 @@ export const PACE = { gain: [0.25, 0.35, 0.5], hold: [-0.15, 0, 0.15], cut: [-1,
 export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
   const from = addDays(today, -27), yesterday = addDays(today, -1);
   const out = { today, findings: [], enough: {} };
-  const add = (area, level, title, detail, action, src = []) => out.findings.push({ area, level, title, detail, action, src });
+  const add = (area, level, title, detail, action, src = [], change) => out.findings.push({ area, level, title, detail, action, src, change });
 
   const allKg = series(days, 'kg', '0000', today);
   if (!allKg.length || !profile) return { ...out, empty: true };
@@ -352,18 +374,20 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
         out.strength[id] = { now, slope: t.slope * 7, slopeSe: t.se / 1.73 * 7, perWeek: t.slope * 7 / now * 100, se: t.se / 1.73 * 7 / now * 100 };
       }
     }
+    out.stalled = stalled({ sets, exercises, profile }, ctx, today);
     const ids = Object.keys(out.strength);
     if (ids.length) {
       const stuck = ids.filter(i => out.strength[i].perWeek < Math.max(0.1, out.strength[i].se)) /* gain must exceed its own noise */, up = ids.length - stuck.length;
       const base = out.findings.filter(f => ['energy', 'protein', 'sleep', 'effort'].includes(f.area) && f.level !== 'good');
       const stuckMuscles = [...new Set(stuck.flatMap(i => exercises[i].direct))];
       const many = stuckMuscles.some(m => out.weekly[m] > 18);
+      const more = !base.length && !many ? moreSets(profile.plan || DEFAULT_PLAN, out.stalled, exercises) : null;
       add('progress', !stuck.length ? 'good' : up >= stuck.length ? 'warn' : 'bad',
         stuck.length ? 'Зарим дасгалд хүч нэмэгдсэн нь харагдахгүй байна' : 'Бүх дасгалд хүч нэмэгдэж байна',
         stuck.length ? `Сүүлийн 12 долоо хоногт тодорхой өсөөгүй: ${stuck.map(i => exercises[i].name).join(', ')}.` : `${ids.length} дасгалын тооцоолсон 1RM өсөж байна.`,
         !stuck.length ? 'Хөтөлбөрөө битгий соль.'
           : base.length ? `Эхлээд үүнийг зас: ${base.map(f => f.title.toLowerCase()).join(', ')}. Тэгээд 2 долоо хоног хараад дасгалаа өөрчил.`
-          : many ? 'Сет олон атал зогссон тул нэг долоо хоног сетээ хоёр дахин цөөл.' : 'Хоол, нойр, intensity дажгүй тул тэр булчинд долоо хоногт 1–2 сет нэм.', ['volume']);
+          : many ? 'Сет олон атал зогссон тул нэг долоо хоног сетээ хоёр дахин цөөл.' : more ? `Хоол, нойр, intensity дажгүй. ${more.ids.map(i => exercises[i].name).join(', ')}: 1 сет нэмээд 6 удаа хийж үз.` : out.stalled.length ? 'Сет хангалттай байна. Зогссон дасгалаа ижил булчингийн өөр дасгалаар соль.' : 'Дахиад хэдэн удаа хий. Одоогоор өөрчлөх хангалттай баримт алга.', ['volume'], more && { label: '1 сет нэмэх', plan: more.plan });
     }
   } else add('volume', 'warn', 'Дасгал бүртгээгүй', 'Сүүлийн 28 хоногт сет алга.', 'Дасгалаа бүртгэвэл булчин тус бүрийг тооцно.');
 

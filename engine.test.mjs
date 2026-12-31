@@ -229,3 +229,12 @@ test('Health columns: dietary fat and body fat stay apart, stored and shown name
   assert.equal(E.parseHealth(text.replace('Dietary Calories', 'Dietary Energy')).days['2026-12-30'].kcal, 2510);
   assert.deepEqual(E.parseCronometer('Date,Energy (kcal),Protein (g),Carbs (g),Fat (g)\n2026-12-30,2500,120,400,45').days, { '2026-12-30': { kcal: 2500, protein: 120, carbs: 400, oil: 45 } });
 });
+
+test('a stalled lift gets one more set, then a fair trial before the next change', () => {
+  const mk = (reps, n, today = '2027-02-26', from = 45) => { const p = person({ today, tdee: 2600, eat: 2860 }); p.profile = { ...profile, plan: { days: { 2: 'pull', 5: 'pull' }, sessions: { pull: [{ ex: 'curl', sets: 2 }] } } };
+    for (let i = from, k = 0; i >= 0; i -= 3.5, k++) for (let j = 0; j < n; j++) p.sets.push({ id: `${i}${j}`, ex: 'curl', date: E.addDays(today, -Math.floor(i)), kg: 15, reps: reps(k), rir: 0 }); return p; };
+  const ctx = { bodyKg: 70, smithBar: 0 }, day = '2027-02-26', st = p => E.stalled(p, ctx, day);
+  const flat = mk(() => 8, 2); assert.deepEqual(st(flat), ['curl']); assert.deepEqual(st(mk(k => 6 + Math.floor(k / 2), 2)), []); assert.deepEqual(st(mk(() => 8, 2, day, 14)), []);
+  const f = E.analyse(flat, day).findings.find(x => x.area === 'progress'); assert.equal(f.change?.plan.sessions.pull[0].sets, 3, JSON.stringify(f)); assert.equal(flat.profile.plan.sessions.pull[0].sets, 2);
+  flat.profile.plan = f.change.plan; assert.deepEqual(st(flat), []);
+});

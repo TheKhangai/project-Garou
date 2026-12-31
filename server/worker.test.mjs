@@ -133,8 +133,8 @@ test('Shortcut file is a download, not a page', async t => {
 
 test('sync looks records up by key instead of reading all of them for every change', async () => {
   const { DatabaseSync } = await import('node:sqlite'), { readFileSync } = await import('node:fs');
-  const db = new DatabaseSync(':memory:'); db.exec(readFileSync(new URL('schema.sql', import.meta.url), 'utf8'));
-  const sql = readFileSync(new URL('worker.js', import.meta.url), 'utf8').match(/`(SELECT c\.key[^`]+)`/)[1];
+  const db = new DatabaseSync(':memory:'); db.exec(readFileSync(`${cwd}/schema.sql`, 'utf8'));
+  const sql = readFileSync(`${cwd}/worker.js`, 'utf8').match(/`(SELECT c\.key[^`]+)`/)[1];
   const plan = db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all('u', '[]').map(x => x.detail).join('\n');
   if (!/user_id=\? AND kind=\? AND id=\?/.test(plan)) throw new Error(plan);
 });
