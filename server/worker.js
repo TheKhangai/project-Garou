@@ -103,7 +103,7 @@ const RECENT = `WITH s AS (SELECT id, value->>'ex' ex, value->>'date' date, valu
 async function lockScreen(request, db) {
   const u = await user(request, db, 'widget'), today = new Date(Date.now() + u.tz * 60000).toISOString().slice(0, 10), key = `${u.seq} ${today}`;
   const last = u.lock && JSON.parse(u.lock); if (last?.key === key) return last.data; // nothing changed since the last answer
-  const state = toState(rows(await db.prepare(RECENT).bind(u.id, addDays(today, -90)).all()));
+  const state = toState(rows(await db.prepare(RECENT).bind(u.id, addDays(today, -90)).all()), u.tz);
   if (!state.profile) throw new HttpError(409, 'Garou аппаа нээж профайлаа бөглөөд сервертэй холбоно уу.');
   const data = widget(state, today);
   await db.prepare('UPDATE users SET lock = ? WHERE id = ?').bind(JSON.stringify({ key, data }), u.id).run();

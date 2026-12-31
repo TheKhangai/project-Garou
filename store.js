@@ -194,6 +194,7 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
     syncStatus: () => ({ state: db.server ? phase : 'off', at: db.syncedAt, message, url: db.server?.url || null }),
     async token(scope) { return (await api(connected(), 'POST', `/v1/tokens?scope=${scope}`))[scope]; }, // the old one of this scope stops working
     async coach(body) { return (await api(connected(), 'POST', '/v1/coach', body, 90000, 'AI-тай холбогдож чадсангүй. Интернэтээ шалгаад дахин асуугаарай.')).text; },
+    health: () => Object.entries(db.records).reduce((o, [k, r]) => { if (r.src === 'import' && k.startsWith('day:') && r.value !== null) { const [, d, f] = k.split(':'); if (!(o[f] > d)) o[f] = d; } return o; }, {}), // last day each kind of Health data arrived for
     healthAt: () => Object.entries(db.records).reduce((t, [k, r]) => r.src === 'import' && k.startsWith('day:') ? Math.max(t, r.at) : t, 0),
     async deleteServerData() { await api(connected(), 'DELETE', '/v1/me'); disconnect(); },
   };
@@ -202,5 +203,5 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
 const memory = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: k => void m.delete(k) }; };
 const browser = typeof document !== 'undefined';
 if (browser) navigator.storage?.persist?.();
-export const { getState, subscribe, put, importHealth, importCronometer, exportBackup, importBackup, sync, syncStatus, connect, disconnect, token, coach, healthAt, deleteServerData } =
+export const { getState, subscribe, put, importHealth, importCronometer, exportBackup, importBackup, sync, syncStatus, connect, disconnect, token, coach, health, healthAt, deleteServerData } =
   createStore(browser ? { storage: localStorage, events: window } : { storage: memory() });

@@ -16,10 +16,11 @@ iPhone     ┘                                         ↑↓ POST /v1/sync
 | `records.js` | what a valid record is, which of two wins, records → State. Shared by phone and server | engine |
 | `store.js` | state, persistence, sync, backup | engine, records |
 | `coach.js` | builds the AI prompt, sends it through the store | engine, store |
+| `rise.js` | draws the rank ceremony on a canvas | nothing |
 | `ui.js`, `style.css`, `index.html` | screens only. Never touches localStorage or fetch | engine, store, coach |
 | `server/` | Cloudflare Worker + D1 | engine, records |
 | `widget/garou.js` | Scriptable script | nothing |
-| `shortcut/` | `build.py` writes the Health Shortcut, `Garou.shortcut` is the signed file the app hands out | nothing |
+| `shortcut/` | `build.py` writes the Health Shortcut, `Garou.shortcut` is the signed file the app hands out; it carries an iOS 27 automation that runs when Cronometer closes | nothing |
 
 ## State (what the engine takes)
 ```
@@ -36,6 +37,7 @@ Everything is a small record `{ kind, id, value, at, src? }`; `value: null` mean
 |---|---|---|
 | `day` | `2026-12-31:kg` | number. One record per field, so Health and a hand edit of another field never collide |
 | `set` | uuid | `{ date, ex, kg, reps, rir, t? }` (`t`: ms when first logged, keeps the order after an edit) |
+| `cardio` | `c-…` | `{ date, type: 'treadmill' \| 'stairs', min, speed, incline? }` (speed: km/h, or steps a minute) |
 | `custom` | `c-uuid` | exercise |
 | `goal` | exId | number |
 | `profile` | `me` | profile without `age` (derived from `born`) |

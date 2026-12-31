@@ -41,6 +41,11 @@ const KINDS = {
       return { name: v.name.trim().slice(0, 60), direct, indirect, range, bw, load, reps, ...(smith === true && { smith }), ...(club === true && { club }) };
     },
   },
+  cardio: { // speed: km/h on the treadmill, steps a minute on the stairs
+    id: id => /^[\w-]{1,64}$/.test(id),
+    value: v => obj(v) && isDate(v.date) && ['treadmill', 'stairs'].includes(v.type) && num(v.min, 1, 300) && (v.type === 'stairs' ? num(v.speed, 10, 200) : num(v.speed, 1, 25) && num(v.incline, 0, 40))
+      ? { date: v.date, type: v.type, min: v.min, speed: v.speed, ...(v.type === 'treadmill' && { incline: v.incline }) } : undefined,
+  },
   goal: { id: isEx, value: v => num(v, 0.5, 1000) ? v : undefined },
   profile: {
     id: id => id === 'me',
@@ -75,12 +80,15 @@ export function fromDays(days, dropPartial) {
 }
 
 // Records -> the State the engine takes. Anything invalid is left out, not repaired.
-export function toState(records) {
-  const s = { days: {}, sets: [], exercises: { ...EXERCISES }, goals: {}, profile: null };
+// partial: days whose food was last imported before 20:00 of that same day, so dinner may be missing
+export function toState(records, offset = -new Date().getTimezoneOffset()) {
+  const s = { days: {}, partial: {}, cardio: [], sets: [], exercises: { ...EXERCISES }, goals: {}, profile: null };
   for (const r of [...records].sort((a, b) => a.at - b.at)) {
     const v = clean(r); if (v === null || v === undefined) continue;
-    if (r.kind === 'day') { const [date, field] = r.id.split(':'); (s.days[date] ||= {})[field] = v; }
+    if (r.kind === 'day') { const [date, field] = r.id.split(':'); (s.days[date] ||= {})[field] = v;
+      if (field === 'kcal' && r.src === 'import') { const at = new Date(r.at + offset * 60000).toISOString(); if (at.slice(0, 10) === date && +at.slice(11, 13) < 20) s.partial[date] = true; } }
     if (r.kind === 'set') s.sets.push({ id: r.id, t: r.at, ...v });
+    if (r.kind === 'cardio') s.cardio.push({ id: r.id, ...v });
     if (r.kind === 'custom') s.exercises[r.id] = v;
     if (r.kind === 'goal') s.goals[r.id] = v;
     if (r.kind === 'profile') s.profile = { ...v, age: new Date().getFullYear() - v.born, plan: v.plan || structuredClone(DEFAULT_PLAN) };

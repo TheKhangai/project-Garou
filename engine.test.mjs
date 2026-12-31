@@ -63,7 +63,7 @@ test('fractional sets, easy sets ignored', () => {
 test('double progression', () => {
   const s = (reps, kg = 80) => [{ ex: 'bench', date: '2026-12-28', kg, reps, rir: 1 }], ex = E.EXERCISES.bench;
   let t = E.nextTarget(s(7), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [80, 8]);
-  t = E.nextTarget(s(9), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [82.5, 4]);
+  t = E.nextTarget(s(9), 'bench', ex, '2026-12-31'); assert.deepEqual([t.kg, t.reps], [82.5, 7]);
   assert.equal(E.nextTarget([], 'bench', ex, '2026-12-31'), null);
   for (const x of [E.nextTarget(s(2, 90), 'bench', ex, '2026-12-31'), E.nextTarget([], 'bench', ex, '2026-12-31', { kg: 90, reps: 2 })]) { // a heavy double becomes a set inside the range, no harder than it was
     assert.equal(x.reps, 5); assert.ok(x.eased && x.kg < 90 && x.kg % 2.5 === 0); const c = { rir: 0 }; assert.ok(E.e1rm({ kg: x.kg, reps: 5, ...c }, ex, {}) <= E.e1rm({ kg: 90, reps: 2, ...c }, ex, {})); }
@@ -237,4 +237,40 @@ test('a stalled lift gets one more set, then a fair trial before the next change
   const flat = mk(() => 8, 2); assert.deepEqual(st(flat), ['curl']); assert.deepEqual(st(mk(k => 6 + Math.floor(k / 2), 2)), []); assert.deepEqual(st(mk(() => 8, 2, day, 14)), []);
   const f = E.analyse(flat, day).findings.find(x => x.area === 'progress'); assert.equal(f.change?.plan.sessions.pull[0].sets, 3, JSON.stringify(f)); assert.equal(flat.profile.plan.sessions.pull[0].sets, 2);
   flat.profile.plan = f.change.plan; assert.deepEqual(st(flat), []);
+});
+
+test('the next target beats the best of the last three sessions, not a tired last one', () => {
+  const st = (date, kg, reps) => ({ id: date + reps, ex: 'curl', date, kg, reps, rir: 0 }), X = E.EXERCISES.curl;
+  const t = E.nextTarget([st('2027-01-04', 15, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([t.kg, t.reps, t.date], [15, 10, '2027-01-04']);
+  const old = E.nextTarget([st('2026-11-01', 20, 9), st('2027-01-08', 15, 6)], 'curl', X, '2027-01-12'); assert.deepEqual([old.kg, old.reps], [15, 7]); // best was long ago: start from now
+});
+test('cardio: ACSM net cost, kept out of the weight-based estimate, counted when it is new', () => {
+  assert.ok(Math.abs(E.cardioKcal({ type: 'treadmill', min: 30, speed: 5, incline: 0 }, 70) - 87.5) < 0.1); // 0.1 x 83.3 m/min x 70 kg x 5 x 30 / 1000
+  assert.ok(E.cardioKcal({ type: 'treadmill', min: 30, speed: 5, incline: 10 }, 70) > 240); assert.ok(E.cardioKcal({ type: 'treadmill', min: 30, speed: 10, incline: 0 }, 70) > 340);
+  const st = E.cardioKcal({ type: 'stairs', min: 20, speed: 60 }, 70); assert.ok(st > 200 && st < 260, String(st));
+  const p = person(), even = E.analyse(p, '2026-12-31'), on = n => Array.from({ length: n }, (_, i) => ({ id: 'c' + i, date: E.addDays('2026-12-31', -i), type: 'stairs', min: 20, speed: 60 }));
+  assert.ok(Math.abs(E.analyse({ ...p, cardio: on(28) }, '2026-12-31').tdee - even.tdee) < 60); const fresh = E.analyse({ ...p, cardio: on(14) }, '2026-12-31').tdee - even.tdee; assert.ok(fresh > 60 && fresh < 160, String(fresh));
+});
+test('a day whose dinner is not in yet does not count as eating little', () => {
+  const p = person(), d = '2026-12-30', before = E.analyse(p, '2026-12-31').kcal; p.days[d].kcal = 1500; const fooled = E.analyse(p, '2026-12-31').kcal;
+  const right = E.analyse({ ...p, partial: { [d]: true } }, '2026-12-31').kcal; assert.ok(Math.abs(right - before) < 25 && before - fooled > 20, `${before} ${fooled} ${right}`);
+});
+test('verdict, week review, own forecasts and the way to 100 kg', () => {
+  const p = person({ tdee: 2600, eat: 2860 }), day = '2026-12-31'; p.profile = { ...profile, plan: { days: { 1: 'push', 4: 'push' }, sessions: { push: [{ ex: 'bench', sets: 2 }] } } };
+  for (let i = 56, k = 0; i > 0; i -= 3.5, k++) for (const j of [0, 1]) p.sets.push({ id: `${i}${j}`, ex: 'bench', date: E.addDays(day, -Math.ceil(i)), kg: 70, reps: 5 + Math.floor(k / 4) - j, rir: 0 });
+  const a = E.analyse(p, day), v = E.verdict(a), w = E.weekReview(p, day), f = E.proof(p, day);
+  assert.equal(a.attend.need, 4); assert.ok(a.attend.did >= 3); assert.equal(v.weight, true); assert.equal(w.planned, 2); assert.equal(w.trained, 2); assert.equal(w.plannedSets, 4); assert.equal(w.tried, 2); assert.ok(w.hit <= 2);
+  assert.ok(f.list.length >= 3 && f.error < 0.6, JSON.stringify(f)); assert.ok(f.list.every(x => x.date <= day));
+  const r = E.road(a.lifts.bench, 100, E.EXERCISES.bench, a.ctx, 0.5); assert.ok(r.length <= 5 && r.at(-1).one >= 100 && r[0].one > a.lifts.bench.now && r.every((x, i) => !i || x.kg > r[i - 1].kg)); assert.deepEqual(E.road({ now: 120 }, 100, E.EXERCISES.bench, a.ctx, 1), []);
+  assert.equal(E.verdict(E.analyse({ ...person({ n: 3 }), sets: [] }, day)).state, 'early');
+});
+test('state: a food import from the afternoon of the same day is marked, an evening or later one is not', async () => {
+  const { toState, clean } = await import('./records.js'), at = t => Date.parse(t + '+08:00'), rec = (d, t, src = 'import') => ({ kind: 'day', id: `${d}:kcal`, value: 1500, at: at(t), src });
+  assert.deepEqual(toState([rec('2026-12-28', '2026-12-28T15:00:00'), rec('2026-12-29', '2026-12-29T21:30:00'), rec('2026-12-30', '2026-12-31T07:00:00'), { ...rec('2026-12-27', '2026-12-27T12:00:00'), src: undefined }], 480).partial, { '2026-12-28': true });
+  assert.deepEqual(clean({ kind: 'cardio', id: 'x', value: { date: '2026-12-31', type: 'stairs', min: 20, speed: 60, incline: 3 } }), { date: '2026-12-31', type: 'stairs', min: 20, speed: 60 }); assert.equal(clean({ kind: 'cardio', id: 'x', value: { date: '2026-12-31', type: 'treadmill', min: 20, speed: 60, incline: 0 } }), undefined);
+});
+
+test('water from a jump in intake is not taken for tissue', () => {
+  const mk = wet => { const days = {}; let kg = 70; for (let n = 28; n >= 0; n--) { const eat = 2600 + (n > 16 ? 0 : 500) + (n % 3 - 1) * 80; days[E.addDays('2027-01-28', -n)] = { kg: +(kg + (n > 16 ? 0 : Math.min(wet, wet / 7 * (17 - n)))).toFixed(2), kcal: eat }; kg += (eat - 2600) / 5500; } return E.analyse({ profile, days, sets: [], exercises: E.EXERCISES }, '2027-01-28'); };
+  const dry = mk(0), wet = mk(0.8); assert.ok(wet.water > 0.4 && wet.tdee > 2600 - 220, String(wet.tdee)); assert.ok(Math.abs(dry.tdee - 2600) < 200, String(dry.tdee)); assert.equal(E.analyse(person(), '2026-12-31').water, 0);
 });

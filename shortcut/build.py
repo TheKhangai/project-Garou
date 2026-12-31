@@ -40,10 +40,17 @@ t = add('gettext', UUID=uid(), WFTextActionText={'Value': {'string': text, 'atta
 c = add('text.combine', UUID=uid(), text=output(t, 'Text'))
 add('downloadurl', UUID=uid(), WFURL='https://', WFHTTPMethod='POST', WFHTTPBodyType='File', WFRequestVariable=output(c, 'Combined Text'))
 
+# iOS 27 keeps automations inside the shortcut and shows their switch while it is being added; older versions ignore both keys.
+# The question must have no default answer: with one, the switch looks on and the automation arrives off.
+# Closing Cronometer is the moment its food is in Health and the phone is unlocked (Health cannot be read on a locked one).
+TRIGGER = str(uuid.uuid5(uuid.NAMESPACE_URL, 'garou-cronometer-closed')).upper()
 flow = {
+    'WFWorkflowTriggers': [{'WFTriggerIdentifier': 'WFAppInFocusTrigger', 'WFTriggerUUID': TRIGGER, 'WFTriggerSerializedParameters': {
+        'WFAppState': 'closed', 'WFSelectedApps': {'BundleIdentifier': 'CRONOMETER-GOLD', 'Name': 'Cronometer', 'TeamIdentifier': 'YLE5EK4V88'}}}],
     'WFWorkflowActions': actions, 'WFWorkflowClientVersion': '4610', 'WFWorkflowMinimumClientVersion': 900, 'WFWorkflowMinimumClientVersionString': '900',
     'WFWorkflowIcon': {'WFWorkflowIconStartColor': 255, 'WFWorkflowIconGlyphNumber': 61440}, 'WFWorkflowHasOutputFallback': False,
     'WFWorkflowTypes': [], 'WFWorkflowInputContentItemClasses': ['WFStringContentItem'], 'WFWorkflowOutputContentItemClasses': [],
-    'WFWorkflowImportQuestions': [{'Category': 'Parameter', 'ParameterKey': 'WFURL', 'ActionIndex': len(actions) - 1, 'DefaultValue': '', 'Text': 'Хуулсан кодоо энд тавь (Paste)'}],
+    'WFWorkflowImportQuestions': [{'Category': 'Parameter', 'ParameterKey': 'WFURL', 'ActionIndex': len(actions) - 1, 'DefaultValue': '', 'Text': 'Хуулсан кодоо энд тавь (Paste)'},
+        {'Category': 'Trigger', 'ParameterKey': '__enabled__', 'TriggerUUID': TRIGGER, 'Text': 'Үүнийг асаа: Cronometer хаах бүрт дата өөрөө орно'}],
 }
 with open(sys.argv[1], 'wb') as f: plistlib.dump(flow, f, fmt=plistlib.FMT_BINARY)

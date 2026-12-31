@@ -82,6 +82,9 @@ export const SOURCES = {
   norms: ['OpenPowerlifting, 2026-12-26', 'Допингийн шалгалттай, тоноглолгүй тэмцээнд орсон 18–39 насны хүмүүсийн дээд амжилт. Rank-ийн харьцуулалт.', 'https://www.openpowerlifting.org'],
   energy: ['Hall 2007, Br J Nutr', 'Жин өөрчлөгдөхөд өөх, булчин ямар харьцаатай явахыг тооцдог Forbes-ийн загвар.', 'https://doi.org/10.1017/S0007114507691946'],
   bmr: ['Mifflin et al. 1990, Am J Clin Nutr', 'Амрах үеийн илчлэг зарцуулалтын томьёо. Дата хангалтгүй үеийн эхний таамагт ашиглав.', 'https://doi.org/10.1093/ajcn/51.2.241'],
+  concurrent: ['Schumann et al. 2022, Sports Med', '43 судалгаа. Кардиог хүчний дасгалтай хослуулах нь булчин, дээд хүчний өсөлтийг бууруулаагүй. Тэсрэх хүч бага зэрэг буурсан.', 'https://doi.org/10.1007/s40279-021-01587-7'],
+  acsm: ['ACSM-ийн томьёо', 'Алхах, гүйх, шатаар өгсөхөд зарцуулах хүчилтөрөгчийг хурд, налуугаас тооцдог. Нэг хүн дээр 10–20% зөрж болно.', 'https://rdrr.io/cran/whippr/man/acsm_vo2.html'],
+  compensation: ['Careau et al. 2021, Curr Biol', '1754 хүн. Нэмэлт хөдөлгөөний илчлэгийн 72% орчим нь л өдрийн нийт зарцуулалтад нэмэгддэг, үлдсэнийг бие нөхөж хэмнэдэг.', 'https://doi.org/10.1016/j.cub.2021.08.016'],
   creatine: ['Burke et al. 2023, Nutrients', '10 судалгаа. Креатин дасгалтай хамт булчинд маш бага нэмэлт ашигтай.', 'https://doi.org/10.3390/nu15092116'],
 };
 
@@ -89,6 +92,7 @@ export const SOURCES = {
 export const isoDate = (d = new Date()) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const dayNum = s => Math.round(Date.parse(s + 'T00:00:00Z') / 864e5);
+const isoDay = n => new Date(n * 864e5).toISOString().slice(0, 10);
 export const addDays = (s, n) => new Date((dayNum(s) + n) * 864e5).toISOString().slice(0, 10);
 
 // ---------- statistics ----------
@@ -118,6 +122,19 @@ export const rfm = (sex, height, waist) => 64 - 20 * height / waist + (sex === '
 export const bmr = p => 10 * p.kg + 6.25 * p.height - 5 * p.age + (p.sex === 'f' ? -161 : 5);
 // kcal stored in one kg of weight change, given current fat mass (Forbes partition; 9441 kcal/kg fat, 1816 kcal/kg lean)
 export const density = fatKg => (9441 * fatKg + 1816 * 10.4) / (fatKg + 10.4);
+
+// A clear jump in intake moves water, glycogen and gut content within days; a straight line takes that for tissue and the expenditure comes out too low.
+// Finds the day of the jump and expects 0.5 +- 0.4 kg for 500 kcal. shortcut: that size is our own cautious guess, refine it with real logs.
+function waterShift(food) {
+  let best = { t: 0 };
+  for (let i = 4; i <= food.length - 4; i++) {
+    const a = food.slice(0, i).map(x => x[1]), b = food.slice(i).map(x => x[1]), d = mean(b) - mean(a), t = Math.abs(d) / Math.max(1, Math.hypot(sd(a) / Math.sqrt(a.length), sd(b) / Math.sqrt(b.length)));
+    if (t > best.t) best = { t, d, at: (food[i][0] - food[0][0]) / (food.at(-1)[0] - food[0][0]) };
+  }
+  if (best.t < 5 || Math.abs(best.d) < 200) return { kg: 0, se: 0, at: 0 };
+  const size = Math.min(1.5, Math.abs(best.d) / 500);
+  return { kg: 0.5 * size * Math.sign(best.d), se: 0.4 * size, at: best.at };
+}
 
 // adapt: kcal of extra expenditure per kg gained. 0 means intake is re-adjusted as weight moves (following the plan).
 export function project({ kg, fatKg, kcal, tdee, goal, days = 364, adapt = 22 }) {
@@ -161,6 +178,15 @@ export function e1rm(set, ex, ctx) {
 export const growth = sets => Math.max(0, 1.764 * Math.sqrt(sets) - 1.48);
 export const HARD_RIR = 4;
 
+// Net kcal of a cardio session, resting cost taken off, by the ACSM equations (VO2 in ml/kg/min, 5 kcal a litre of oxygen).
+// Stairs: 20 cm steps, climbing only, because a stair machine has no way down.
+export function cardioKcal({ type, min, speed, incline = 0 }, kg) {
+  const m = speed * 1000 / 60, g = incline / 100;
+  const vo2 = type === 'stairs' ? 0.2 * speed + 1.8 * 0.2 * speed : speed < 7.5 ? 0.1 * m + 1.8 * m * g : 0.2 * m + 0.9 * m * g;
+  return vo2 * kg / 1000 * 5 * min;
+}
+const KEEP = 0.72; // the share of extra activity that really adds to the day's total (Careau 2021)
+
 export function volume(sets, exercises, from, to) {
   const v = Object.fromEntries(Object.keys(MUSCLES).map(m => [m, 0]));
   for (const s of sets) {
@@ -191,12 +217,14 @@ export function nextTarget(sets, exId, ex, today, baseline) {
     return { ...t, kg: Math.max(step, Math.floor(kg / step + 1e-9) * step), reps: lo + 1, eased: true };
   };
   if (!past.length) return baseline ? fit({ date: null, last: [], kg: baseline.kg, reps: baseline.reps }) : null;
-  const date = past.reduce((a, s) => s.date > a ? s.date : a, '');
-  const last = past.filter(s => s.date === date);
-  const top = last.reduce((a, s) => s.kg > a.kg || (s.kg === a.kg && s.reps > a.reps) ? s : a);
-  if (top.reps >= hi) {
-    const step = top.kg >= 40 ? 2.5 : 1.25;
-    return { date, last, kg: top.kg + Math.max(step, Math.round(top.kg * 0.025 / step) * step), reps: lo };
+  // Beat the best of the last three sessions within three weeks, not the last one: after a tired day, or a lift done late in a long session, the last one is too low a bar.
+  const ctx = { bodyKg: 70 }, worth = s => totalLoad(s.kg, ex, ctx) * repFactor(s.reps, ex.reps); // the body weight only ranks the lifter's own sets
+  const newest = past.reduce((a, s) => s.date > a ? s.date : a, ''), dates = [...new Set(past.map(s => s.date))].sort().slice(-3).filter(d => d >= addDays(newest, -21));
+  const top = past.filter(s => dates.includes(s.date)).reduce((a, s) => worth(s) >= worth(a) ? s : a), date = top.date, last = past.filter(s => s.date === date);
+  if (top.reps >= hi) { // heavier: as many reps as the same strength gives there
+    const step = top.kg >= 40 ? 2.5 : 1.25, kg = top.kg + Math.max(step, Math.round(top.kg * 0.025 / step) * step);
+    let reps = lo; while (reps < hi && worth({ kg, reps: reps + 1 }) <= worth(top)) reps++;
+    return { date, last, kg, reps };
   }
   const f = fit({ date, last, kg: top.kg, reps: top.reps });
   return f.eased ? f : { ...f, reps: top.reps + 1 };
@@ -240,7 +268,7 @@ export function plate(left, hour) {
 
 export const PACE = { gain: [0.25, 0.35, 0.5], hold: [-0.15, 0, 0.15], cut: [-1, -0.7, -0.4] }; // % of body weight per week
 
-export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
+export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [], partial = {} }, today) {
   const from = addDays(today, -27), yesterday = addDays(today, -1);
   const out = { today, findings: [], enough: {} };
   const add = (area, level, title, detail, action, src = [], change) => out.findings.push({ area, level, title, detail, action, src, change });
@@ -266,21 +294,28 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
   const p = { ...profile, kg };
   const steps = series(days, 'steps', from, yesterday).map(x => x[1]);
   const trainDays = new Set(sets.filter(s => s.date >= from && s.date <= today).map(s => s.date)).size / 4;
-  const prior = bmr(p) * 1.3 + (steps.length ? mean(steps) : 6000) * 0.0005 * kg + trainDays * 250 / 7;
+  const runs = cardio.filter(c => c.date >= from && c.date <= today), burnt = d => runs.filter(c => c.date > addDays(today, -d)).reduce((t, c) => t + cardioKcal(c, kg), 0) / d;
+  const burn = burnt(28), burnNow = burnt(14); // kcal a day
+  out.cardio = { week: runs.filter(c => c.date > addDays(today, -7)).reduce((t, c) => t + c.min, 0), burn: burnNow, times: runs.filter(c => c.date > addDays(today, -7)).length };
+  const prior = KEEP * burn + bmr(p) * 1.3 + (steps.length ? mean(steps) : 6000) * 0.0005 * kg + trainDays * 250 / 7;
   const priorSe = 300;
   const eaten = series(days, 'kcal', from, yesterday);
-  const full = eaten.filter(x => x[1] >= prior * 0.5); // below half: almost certainly a half-logged day
+  // below half: almost certainly a half-logged day; also a low day last imported before its evening, whose dinner is not in yet
+  const usual = eaten.length ? [...eaten].map(x => x[1]).sort((x, y) => x - y)[eaten.length >> 1] : 0;
+  const full = eaten.filter(x => x[1] >= prior * 0.5 && !(partial[isoDay(x[0])] && x[1] < usual * 0.8));
   out.skippedDays = eaten.length - full.length;
   const intakeOk = full.length >= 10;
   out.enough.intake = intakeOk; out.have = { kg: kgPts.length, food: full.length };
   const kcal = full.length ? mean(full.map(x => x[1])) : null;
   let tdee = prior, tdeeSe = priorSe;
   if (weightOk && intakeOk) {
-    const obs = kcal - kgTrend.slope * rho;
-    const obsSe = Math.hypot(kgTrend.se * rho, sd(full.map(x => x[1])) / Math.sqrt(full.length) * Math.sqrt(1 - full.length / 28), 50);
+    const w = waterShift(full), obs = kcal - (kgTrend.slope - w.kg * 6 * w.at * (1 - w.at) / kgTrend.span) * rho, water = w.se * 6 * w.at * (1 - w.at) / kgTrend.span * rho; // slope that a step of that size at that point puts into a straight line
+    out.water = w.kg;
+    const obsSe = Math.hypot(kgTrend.se * rho, sd(full.map(x => x[1])) / Math.sqrt(full.length) * Math.sqrt(1 - full.length / 28), 50, water);
     const a = 1 / priorSe ** 2, b = 1 / obsSe ** 2;
     tdee = (prior * a + obs * b) / (a + b); tdeeSe = Math.sqrt(1 / (a + b));
   }
+  tdee += KEEP * (burnNow - burn); // cardio started or dropped lately is not in the four-week average yet
   Object.assign(out, { tdee, tdeeSe, kcal, measured: weightOk && intakeOk });
 
   const ctx = out.ctx = { bodyKg: kg, smithBar: profile.smithBar || 0 };
@@ -357,7 +392,8 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
     const low = Object.keys(MUSCLES).filter(m => !['traps', 'forearms', 'adductors'].includes(m) && out.weekly[m] < 4);
     const high = trained.filter(m => out.weekly[m] > 20);
     const names = a => a.map(m => MUSCLES[m]).join(', ');
-    if (low.length) add('volume', low.length > 5 ? 'bad' : 'warn', 'Зарим булчинд сет дутуу', `Долоо хоногт 4 сет хүрэхгүй: ${names(low)}.`, 'Нэг нэг хүнд сет нэмж 4 давуул. Бага volume гэхдээ үүнээс доош ороход өсөлт бараг илрэхгүй.', ['volume', 'single']);
+    if (t0 - dayNum(first) < 7) { /* the first week is not over: every muscle not reached yet would look neglected */ }
+    else if (low.length) add('volume', low.length > 5 ? 'bad' : 'warn', 'Зарим булчинд сет дутуу', `Долоо хоногт 4 сет хүрэхгүй: ${names(low)}.`, 'Нэг нэг хүнд сет нэмж 4 давуул. Бага volume гэхдээ үүнээс доош ороход өсөлт бараг илрэхгүй.', ['volume', 'single']);
     else add('volume', 'good', 'Бүх булчинд сет хүрэлцэж байна', 'Булчин бүр долоо хоногт 4-өөс дээш хүнд сет авч байна.', 'Бага volume, өндөр intensity-ийн үр ашигтай хүрээ нь 5–10 сет.', ['volume', 'single']);
     if (high.length) add('volume', 'warn', 'Зарим булчинд сет хэт олон', `20-оос дээш: ${names(high)}.`, 'Сет хасаад тус бүрийг failure-т ойртуулж болно. Энэ хүрээнд нэмэлт сетийн ашиг бага.', ['volume']);
 
@@ -419,9 +455,68 @@ export function analyse({ days, sets, profile, exercises, goals = {} }, today) {
     out.steps = mean(steps);
     if (out.steps < 5000) add('steps', 'warn', 'Алхалт бага', `Өдөрт дунджаар ${Math.round(out.steps)} алхам.`, 'Өдөрт 2000 алхам нэм. Булчинд шууд нөлөөгүй ч эрүүл мэнд, илчлэгийн зарцуулалтад нэмэр.', ['steps']);
   }
+  // sessions planned and done over two weeks, once two weeks are there
+  const began = sets.length ? sets.reduce((a, s) => s.date < a ? s.date : a, today) : today;
+  if (t0 - dayNum(began) >= 13) {
+    const need = Object.keys((profile.plan || DEFAULT_PLAN).days).length * 2, did = new Set(sets.filter(s => s.date > addDays(today, -14) && s.date <= today).map(s => s.date)).size;
+    out.attend = { need, did };
+    if (need) add('attend', did >= need * 0.9 ? 'good' : did >= need * 0.7 ? 'warn' : 'bad', did >= need * 0.9 ? 'Дасгалаа алгасаагүй' : 'Дасгал алгасаж байна', `Сүүлийн 14 хоногт ${need} дасгалаас ${did} хийсэн.`,
+      did >= need * 0.9 ? 'Хэвээр нь.' : 'Алгассан өдрийг амралтын өдрөө нөх. Тогтмол амждаггүй бол хөтөлбөрөө цөөн өдөртэй болго: нийт сет ижил бол өдрийн тоо бараг хамаагүй.', ['freq']);
+  }
+  if (out.cardio.week) {
+    const hungry = out.findings.some(f => f.area === 'energy' && f.level !== 'good') && out.pace < lo && profile.mode !== 'cut';
+    add('cardio', hungry ? 'warn' : 'good', hungry ? 'Кардиогийн илчлэгийг нөхөж идээгүй байна' : 'Кардио булчинд саад болохгүй', `Сүүлийн 7 хоногт ${Math.round(out.cardio.week)} минут. Өдөрт дунджаар ${Math.round(out.cardio.burn)} ккал.`,
+      hungry ? `Кардиогоо үлдээгээд өдрийн зорилтоо гүйцээж ид: ${Math.round(targetKcal / 10) * 10} ккал. Кардио үүнд аль хэдийн орсон.` : 'Хүчний дасгалын дараа хий. Өдрийн илчлэгийн зорилтод аль хэдийн орсон, нэмж идэх хэрэггүй.', ['concurrent', 'acsm', 'compensation']);
+  }
   const order = { bad: 0, warn: 1, info: 2, good: 3 };
   out.findings.sort((a, b) => order[a.level] - order[b.level]);
   return out;
+}
+
+// ---------- is it working ----------
+const FIRST = ['attend', 'energy', 'protein', 'effort', 'progress', 'volume', 'sleep', 'macro', 'cardio', 'waist', 'steps']; // what costs muscle most comes first: our own order, from the studies above
+export function verdict(a) {
+  if (a.empty) return { state: 'early', weight: null, strength: null, block: null };
+  const energy = a.findings.find(f => f.area === 'energy'), s = Object.values(a.strength || {}), up = s.filter(x => x.perWeek >= Math.max(0.1, x.se)).length;
+  const weight = !energy ? null : energy.level === 'good', strength = s.length < 3 ? null : up >= s.length / 2;
+  const block = a.findings.filter(f => (f.level === 'bad' || f.level === 'warn') && FIRST.includes(f.area)).sort((x, y) => (y.level === 'bad') - (x.level === 'bad') || FIRST.indexOf(x.area) - FIRST.indexOf(y.area))[0] || null;
+  return { weight, strength, up, of: s.length, block, state: weight === null && strength === null ? 'early' : weight === false || strength === false ? 'stuck' : weight && strength ? 'works' : 'part' };
+}
+
+// The last seven full days against the plan, and one decision
+export function weekReview(state, today) {
+  const { days, sets, profile, exercises, cardio = [] } = state, to = addDays(today, -1), from = addDays(today, -7), a = analyse(state, today); if (a.empty) return null;
+  const inside = d => d >= from && d <= to, mine = sets.filter(s => inside(s.date) && exercises[s.ex]), plan = profile.plan || DEFAULT_PLAN;
+  const vals = key => series(days, key, from, to).map(x => x[1]), avg = key => { const v = vals(key); return v.length >= 3 ? mean(v) : null; };
+  let tried = 0, hit = 0; // the targets the app gave, and how many were reached
+  for (const k of new Set(mine.map(s => `${s.date} ${s.ex}`))) {
+    const [d, id] = k.split(' '), t = nextTarget(sets, id, exercises[id], d, profile.baseline?.[id]); if (!t) continue;
+    tried++; if (mine.some(s => s.date === d && s.ex === id && (s.kg > t.kg && s.reps >= exercises[id].range[0] || s.kg === t.kg && s.reps >= t.reps))) hit++;
+  }
+  const out = { from, to, trained: new Set(mine.map(s => s.date)).size, planned: Object.keys(plan.days).length, sets: mine.length, plannedSets: Object.values(plan.days).reduce((n, k) => n + (plan.sessions[k] || []).reduce((m, i) => m + i.sets, 0), 0),
+    tried, hit, pace: a.pace === undefined ? null : a.pace * a.kg / 100, kcal: avg('kcal'), targetKcal: a.targetKcal, protein: vals('protein').filter(p => p >= a.macro.protein * 0.9).length, proteinDays: vals('protein').length, sleep: avg('sleep'),
+    cardio: cardio.filter(c => inside(c.date)).reduce((t, c) => t + c.min, 0), verdict: verdict(a) };
+  return out;
+}
+
+// The app's own forecasts against what happened: stand two weeks back, forecast the weight from the food eaten since, compare.
+export function proof(state, today) {
+  const out = [];
+  for (let k = 0; k < 8; k++) {
+    const end = addDays(today, -7 * k), start = addDays(end, -14), then = analyse(state, start); if (then.empty || !then.enough.weight) continue;
+    const eaten = series(state.days, 'kcal', start, addDays(end, -1)).map(x => x[1]), now = analyse(state, end); if (eaten.length < 9 || !now.enough.weight) continue;
+    const guess = project({ kg: then.kg, fatKg: then.fatKg, kcal: mean(eaten), tdee: then.tdee, days: 14 }).path.at(-1);
+    out.push({ date: end, from: then.kg, guess, real: now.kg, own: then.measured });
+  }
+  return { list: out.reverse(), error: out.length ? mean(out.map(x => Math.abs(x.guess - x.real))) : null, still: out.length ? mean(out.map(x => Math.abs(x.from - x.real))) : null };
+}
+
+// The way to a heavy single, written as working sets: the weights still to pass at a middle rep count, and when at the measured pace
+export function road(l, goal, ex, ctx, slope) {
+  if (!(goal > l.now)) return [];
+  const reps = Math.round((ex.range[0] + ex.range[1]) / 2), rows = []; let kg = Math.floor(writtenLoad(totalLoad(l.now, ex, ctx) / repFactor(reps, ex.reps), ex, ctx) / 2.5) * 2.5;
+  while (rows.length < 40) { kg += 2.5; const one = e1rm({ kg, reps, rir: 0 }, ex, ctx); if (one <= l.now) continue; rows.push({ kg, reps, one, weeks: slope > 0 ? (Math.min(one, goal) - l.now) / slope : null }); if (one >= goal) break; }
+  const n = 5; return rows.length <= n ? rows : Array.from({ length: n }, (_, i) => rows[Math.round((i + 1) * rows.length / n) - 1]);
 }
 
 // ---------- goals and the 100 kg club ----------
