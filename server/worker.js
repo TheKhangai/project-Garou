@@ -158,7 +158,10 @@ export default {
     const origin = request.headers.get('origin'), path = new URL(request.url).pathname, route = `${request.method} ${INGEST.test(path) ? '/v1/health' : path}`;
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', vary: 'Origin', ...(origin && ORIGIN.test(origin) && { 'access-control-allow-origin': origin }) };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: { ...headers, 'access-control-allow-methods': 'GET, POST, DELETE', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '86400' } });
-    if (route === 'GET /shortcut') return Response.redirect(SHORTCUT, 302); // another origin, so the installed app opens it in a Safari sheet that can hand it to Shortcuts
+    if (route === 'GET /shortcut') { // sent as a download: Safari shows the plain file as a page of unreadable text
+      const file = await fetch(SHORTCUT).catch(() => null);
+      return file?.ok ? new Response(file.body, { headers: { ...headers, 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="Garou.shortcut"' } }) : new Response('Файл түр татагдахгүй байна. Дахин оролдоно уу.', { status: 502, headers: { ...headers, 'content-type': 'text/plain; charset=utf-8' } });
+    }
     try {
       if (!Object.hasOwn(ROUTES, route)) throw new HttpError(404, 'Ийм хаяг алга.');
       return Response.json(await ROUTES[route](request, env.DB, env.AI), { headers });

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import worker from './worker.js';
 import { createStore } from '../store.js';
 import { DEFAULT_PLAN, addDays, widget } from '../engine.js';
 
@@ -122,4 +123,10 @@ test('coach: app token only, malformed prompts never reach the model', async () 
   const good = { system: 'x', messages: [{ role: 'user', content: 'x' }] };
   assert.equal((await call('POST', '/v1/coach', { auth: 'x'.repeat(43), body: good })).status, 401);
   for (const body of [{}, { ...good, system: 1 }, { ...good, messages: [] }, { ...good, messages: Array(13).fill(good.messages[0]) }, { ...good, messages: [{ role: 'system', content: 'x' }] }, { ...good, system: 'x'.repeat(60_001) }]) assert.equal((await call('POST', '/v1/coach', { body })).status, 400);
+});
+
+test('Shortcut file is a download, not a page', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('AEA1'));
+  const res = await worker.fetch(new Request('https://x.test/shortcut'), {});
+  assert.equal(res.status, 200); assert.equal(res.headers.get('content-disposition'), 'attachment; filename="Garou.shortcut"'); assert.equal(await res.text(), 'AEA1');
 });
