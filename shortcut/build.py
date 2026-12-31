@@ -9,7 +9,8 @@ Food and steps are grouped by day: Health then gives its own daily totals, and i
 import plistlib, sys, uuid
 
 DAYS = '7'
-TYPES = [('Weight', False), ('Body Fat Percentage', False), ('Waist Circumference', False), ('Steps', True), ('Dietary Energy', True), ('Protein', True)]
+# only what the scale, Cronometer and the phone write: iOS shows a "No Samples Found" alert on every run for a type without data
+TYPES = [('Weight', False), ('Body Fat Percentage', False), ('Steps', True), ('Dietary Energy', True), ('Protein', True)]
 uid = lambda: str(uuid.uuid5(uuid.NAMESPACE_URL, f'health-{len(actions)}')).upper()
 actions = []
 
