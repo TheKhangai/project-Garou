@@ -117,3 +117,9 @@ test('export is a backup the app can read; users are separate; delete removes ev
   await a.deleteServerData(); assert.equal(a.syncStatus().state, 'off'); assert.equal(a.getState().sets.length, 1);
   assert.equal((await call('GET', '/v1/export', { auth: renewed.token })).status, 401); assert.equal((await call('GET', '/v1/export')).status, 200);
 });
+
+test('coach: app token only, malformed prompts never reach the model', async () => {
+  const good = { system: 'x', messages: [{ role: 'user', content: 'x' }] };
+  assert.equal((await call('POST', '/v1/coach', { auth: 'x'.repeat(43), body: good })).status, 401);
+  for (const body of [{}, { ...good, system: 1 }, { ...good, messages: [] }, { ...good, messages: Array(13).fill(good.messages[0]) }, { ...good, messages: [{ role: 'system', content: 'x' }] }, { ...good, system: 'x'.repeat(60_001) }]) assert.equal((await call('POST', '/v1/coach', { body })).status, 400);
+});

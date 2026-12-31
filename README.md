@@ -4,7 +4,7 @@ Personal muscle, food, weight and strength tracker for iPhone, installed from th
 
 - `engine.js`: all calculations, exercise list and study list (pure, tested)
 - `records.js`, `store.js`: what a valid record is, storage on the phone, sync and backup
-- `coach.js`: the AI coach (Gemini, with your own key); it explains the engine's numbers and never replaces them
+- `coach.js`: the AI coach (a free model on the Worker, no key); it explains the engine's numbers and never replaces them
 - `ui.js`, `style.css`, `index.html`: interface
 - `server/`: the Worker, [how to deploy it](server/README.md)
 - `widget/garou.js`: the Scriptable widget

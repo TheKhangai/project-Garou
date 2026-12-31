@@ -7,7 +7,7 @@ Cronometer ┐                      ┌── Scriptable lock screen widget (rea
 OKOK scale ├→ Apple Health → iOS Shortcut ─POST /v1/health→ Worker + D1 ─GET /v1/widget┘
 iPhone     ┘                                         ↑↓ POST /v1/sync
                               PWA: ui.js → store.js (phone first, works offline) → engine.js
-                                        └→ coach.js → Gemini (user's own key, straight from the phone)
+                                        └→ coach.js → store.js → Worker → Workers AI (free, no key)
 ```
 
 | Part | Job | May import |
@@ -15,7 +15,7 @@ iPhone     ┘                                         ↑↓ POST /v1/sync
 | `engine.js` | all calculations, exercise and study tables, import parsers. No DOM, storage, clock or network | nothing |
 | `records.js` | what a valid record is, which of two wins, records → State. Shared by phone and server | engine |
 | `store.js` | state, persistence, sync, backup | engine, records |
-| `coach.js` | builds the AI prompt, calls the model | engine |
+| `coach.js` | builds the AI prompt, sends it through the store | engine, store |
 | `ui.js`, `style.css`, `index.html` | screens only. Never touches localStorage or fetch | engine, store, coach |
 | `server/` | Cloudflare Worker + D1 | engine, records |
 | `widget/garou.js` | Scriptable script | nothing |
@@ -56,12 +56,12 @@ connect(url, token) -> Promise   // checks the token, first full sync
 disconnect()
 token('ingest' | 'widget') -> Promise<string>   // a new narrow token; the old one of that scope stops working
 healthAt() -> ms                 // when Health data last arrived, 0 = never
+coach({ system, messages }) -> Promise<string>
 deleteServerData() -> Promise
 ```
 
 ## coach.js
 ```
-hasKey() / setKey(string)
 ask(state, messages: [{ role: 'user' | 'model', text }]) -> Promise<string>   // throws Error(Mongolian text)
 ```
 

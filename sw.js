@@ -1,5 +1,5 @@
 // Network first, so updates arrive by themselves. After 2 s without an answer the cached copy opens instead (weak signal in the gym).
-const CACHE = 'garou-v5', WAIT = 2000;
+const CACHE = 'garou-v6', WAIT = 2000;
 const FILES = ['./', 'index.html', 'style.css', 'ui.js', 'engine.js', 'records.js', 'store.js', 'coach.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'chevron.svg', 'fonts/fira-xcond-800.woff2'];
 let slowUntil = 0; // once one file was too slow, the next ones do not wait 2 s each
 

@@ -130,7 +130,28 @@ async function erase(request, db) {
   return { deleted: true };
 }
 
-const ROUTES = { 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
+// The coach's model runs on this account's free Workers AI allowance (10,000 neurons a day, about 70 per question), so nobody needs a key.
+const MODELS = ['@cf/google/gemma-4-26b-a4b-it', '@cf/aisingapore/gemma-sea-lion-v4-27b-it']; // best Mongolian of the free ones, compared 2026-12-31
+const text = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
+async function coach(request, db, ai) {
+  await user(request, db, 'app');
+  let b; try { b = JSON.parse(await readBody(request)); } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, 'Хүсэлт JSON биш байна.'); }
+  if (!text(b?.system, 60_000) || !Array.isArray(b.messages) || !b.messages.length || b.messages.length > 12 || !b.messages.every(m => ['user', 'assistant'].includes(m?.role) && text(m.content, 8000))) throw new HttpError(400, 'Хүсэлтийн хэлбэр буруу байна.');
+  const messages = [{ role: 'system', content: b.system }, ...b.messages.map(({ role, content }) => ({ role, content }))];
+  for (const model of MODELS) {
+    try {
+      const r = await ai.run(model, { messages, max_tokens: 1200, temperature: 0.4, chat_template_kwargs: { enable_thinking: false } }), c = r.choices?.[0];
+      const answer = c?.finish_reason === 'stop' && c.message?.content?.trim(); // cut off at the limit usually means it got stuck repeating itself
+      if (answer) return { text: answer };
+    } catch (e) {
+      if (/neurons|4006/i.test(e.message)) throw new HttpError(429, 'Өнөөдрийн үнэгүй эрх дууссан. Өглөө 8 цагаас хойш дахин асуугаарай.'); // the allowance resets at 00:00 UTC
+      console.error('coach', model, e.name);
+    }
+  }
+  throw new HttpError(502, 'AI хариулсангүй. Дахин оролдоно уу.');
+}
+
+const ROUTES = { 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
 
 export default {
   async fetch(request, env) {
@@ -140,7 +161,7 @@ export default {
     if (route === 'GET /shortcut') return Response.redirect(SHORTCUT, 302); // another origin, so the installed app opens it in a Safari sheet that can hand it to Shortcuts
     try {
       if (!Object.hasOwn(ROUTES, route)) throw new HttpError(404, 'Ийм хаяг алга.');
-      return Response.json(await ROUTES[route](request, env.DB), { headers });
+      return Response.json(await ROUTES[route](request, env.DB, env.AI), { headers });
     } catch (e) {
       if (!(e instanceof HttpError)) console.error(ROUTES[route]?.name, e.name); // no message: it can quote the user's data
       return Response.json({ error: e instanceof HttpError ? e.message : 'Сервер дээр алдаа гарлаа. Дараа дахин оролдоно уу.' }, { status: e.status || 500, headers });

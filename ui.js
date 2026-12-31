@@ -280,9 +280,9 @@ const views = {
   },
 
   coach() {
-    const ready = C.hasKey(), ask = ['Одоо намайг юу хамгийн их саатуулж байна?', 'Bench press-ээ яаж өсгөх вэ?', 'Өнөөдөр юу идвэл зорилтдоо хүрэх вэ?', 'Хөтөлбөрөөс минь юуг нь өөрчлөх вэ?'];
+    const ready = S.syncStatus().state !== 'off', ask = ['Одоо намайг юу хамгийн их саатуулж байна?', 'Bench press-ээ яаж өсгөх вэ?', 'Өнөөдөр юу идвэл зорилтдоо хүрэх вэ?', 'Хөтөлбөрөөс минь юуг нь өөрчлөх вэ?'];
     return `<header class="bar-top"><h1>Зөвлөгч</h1>${gear()}</header>
-    ${ready ? '' : `<section class="first"><p>Жин, хоол, нойр, сүүлийн 14 хоногийн сетийг чинь уншаад «Bench яагаад өсөхгүй байна?» гэх мэт асуултад хариулна.</p><p class="dim">Google-ийн үнэгүй түлхүүр нэг удаа оруулна. Асуух үед эдгээр тоо Google руу явна. Түлхүүргүй ч бусад бүх тооцоо ажиллана.</p>${btn('open', 'Түлхүүр оруулах', { v: 'settings' })}</section>`}
+    ${chat.length ? '' : `<section class="first"><p>Жин, хоол, нойр, сүүлийн 14 хоногийн сетийг чинь уншаад хариулна. Түлхүүр, бүртгэл хэрэггүй.</p>${ready ? '' : `<p class="dim">Серверт холбогдоход шууд ажиллана.</p>${btn('open', 'Сервертэй холбох', { v: 'settings' })}`}</section>`}
     <div class="chat" aria-live="polite">${chat.map(m => `<p class="${m.role}">${esc(m.text)}</p>`).join('')}${busy ? '<p class="model wait">Датаг чинь уншиж байна…</p>' : ''}</div>
     ${ready && !chat.length ? `<section class="first list">${ask.map(q => row('ask', q, q, '')).join('')}</section>` : ''}
     ${ready ? `<div class="dock">${form('ask', `<div class="glass composer"><textarea name="q" rows="1" placeholder="Асуултаа бич" aria-label="Асуулт">${esc(val('ask', 'q', ''))}</textarea><button class="round send" aria-label="Асуух" ${busy ? 'disabled' : ''}>${icon(I.send)}</button></div>`)}</div>` : ''}
@@ -404,7 +404,6 @@ const sheets = {
     ${part('smith', 'Smith bar-ийн жин', p.smithBar ? `${n2(p.smithBar)} кг` : 'Оруулаагүй', form('smith', `<p>Smith дээр та нэг талын жингээ бичдэг. Bar-ийн жинг мэдэхгүй бол 1RM бодсоноос бага гарна. Машин бүрийнх өөр, голдуу 7–20 кг: наалт дээр нь бичсэн байдаг, эсвэл ажилтнаас асуу.</p>${field('smith', 'smithBar', 'Bar, кг', p.smithBar ? n2(p.smithBar) : '')}${save()}`))}
     ${part('server', 'Сервер', word, on ? `<p>${st.message ? esc(st.message) : 'Өөрчлөлт бүр утсанд хадгалагдаад дараа нь серверт очно.'}</p><div class="btns">${btn('sync', 'Одоо синк хийх')}${btn('disconnect', 'Салгах')}</div>` : `${st.message ? `<p>${esc(st.message)}</p>` : ''}<p>Health-ийн дата өөрөө орж ирэх, lock screen widget ажиллах хоёрт сервер хэрэгтэй. Аппыг ашиглахад заавал биш.</p>${serverForm()}`)}
     ${on ? row('open', 'phone', 'Apple Health холбох', S.healthAt() ? `Дата ${ago(S.healthAt()).toLowerCase()} орсон` : 'Жин, хоол, алхам өөрөө орно') + row('open', 'widget', 'Lock screen widget', 'Scriptable апп') : ''}
-    ${part('ai', 'AI зөвлөгч', C.hasKey() ? 'Түлхүүртэй' : 'Түлхүүргүй', form('ai', `<p><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>-гоос үнэгүй түлхүүр ав. Карт холбоогүй бол төлбөр гарахгүй.</p>${field('ai', 'key', 'Gemini API түлхүүр', '', `type="password" autocapitalize="off" spellcheck="false" placeholder="${C.hasKey() ? 'Хадгалсан' : ''}"`)}<p class="dim">Түлхүүр зөвхөн энэ утсанд үлдэнэ. Асуулт бүртэй чинь жин, хоол, нойр, дасгалын тоо Google руу очдог, нэр очихгүй. Үнэгүй эрхээр илгээсэн датаг Google бүтээгдэхүүнээ сайжруулахад ашигладаг.</p>${save(C.hasKey() ? 'Солих' : 'Хадгалах')}`) + (C.hasKey() ? btn('keyoff', 'Түлхүүрийг устгах', { cls: 'danger' }) : ''))}
     ${part('csv', 'Cronometer CSV', 'Хуучин хоолны түүх', `<p>cronometer.com дээр More, Account, Export Data, <b>Daily Nutrition</b>.</p><label class="btn file">CSV сонгох<input type="file" data-c="csv" accept=".csv,text/csv"></label>`)}
     ${part('data', 'Нөөц ба устгах', 'JSON файл', `<p>${on ? 'Дата энэ утсанд, хуулбар нь таны серверт байна.' : 'Дата зөвхөн энэ утсанд байна. Аппыг устгавал хамт устах тул сард нэг нөөцөл.'}</p><div class="btns">${btn('export', 'Нөөц татах')}<label class="btn file">Сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label></div>${on ? btn('erase', 'Серверээс бүх датаг устгах', { cls: 'danger' }) : ''}`)}`;
   },
@@ -548,7 +547,6 @@ const forms = { // return true = saved, forget the draft
     const both = pick(f, 'url').trim().split(/\s+/), url = both[0], token = both[1] || pick(f, 'token').trim(); // address and token may be pasted together
     return join(url, token);
   },
-  ai(f) { const k = pick(f, 'key').trim(); if (!k) return bad(f, 'key', 'Түлхүүрээ тавь.'); C.setKey(k); toast('Түлхүүрийг хадгаллаа.'); return true; },
   ask(f) { const q = pick(f, 'q').trim(); if (q && !busy) { ask(q); return true; } },
 };
 function lift(f, ex) {
@@ -626,7 +624,6 @@ const acts = {
     const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4);
   },
   async erase() { if (confirm('Серверт байгаа бүх дата, нэвтрэх token хамт устана, сэргээх боломжгүй. Устгах уу?')) try { await S.deleteServerData(); toast('Серверийн датаг устгалаа. Утсан дээрх нь хэвээр.'); } catch (e) { toast(e.message); } },
-  keyoff() { C.setKey(''); toast('Түлхүүрийг устгалаа.'); render(); },
   ask(v) { ask(v); }, momentoff() { $('#moment').close(); },
 };
 document.addEventListener('click', e => {

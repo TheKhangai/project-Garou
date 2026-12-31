@@ -107,12 +107,12 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
   }
 
   // ---------- sync ----------
-  async function api(server, method, path, body) {
+  async function api(server, method, path, body, wait = 20000, lost = 'Сервертэй холбогдож чадсангүй. Өөрчлөлтүүд утсанд хадгалагдсан, дараа өөрөө илгээнэ.') {
     let res, j;
     try {
-      res = await fetch(server.url + path, { method, headers: { authorization: `Bearer ${server.token}`, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+      res = await fetch(server.url + path, { method, headers: { authorization: `Bearer ${server.token}`, ...(body && { 'content-type': 'application/json' }) }, body: body && JSON.stringify(body), signal: AbortSignal.timeout(wait) });
       j = await res.json().catch(e => { if (e instanceof SyntaxError) return null; throw e; });
-    } catch { throw fail('Сервертэй холбогдож чадсангүй. Өөрчлөлтүүд утсанд хадгалагдсан, дараа өөрөө илгээнэ.', { phase: 'offline', retry: true }); }
+    } catch { throw fail(lost, { phase: 'offline', retry: true }); }
     if (!res.ok || !obj(j)) throw fail(typeof j?.error === 'string' ? j.error : `Сервер алдаа өглөө (${res.status}). Дараа дахин оролдоно.`, { retry: res.status === 429 || res.status >= 500 });
     return j;
   }
@@ -193,6 +193,7 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
     importCronometer: text => importDays(parseCronometer(text), false),
     syncStatus: () => ({ state: db.server ? phase : 'off', at: db.syncedAt, message, url: db.server?.url || null }),
     async token(scope) { return (await api(connected(), 'POST', `/v1/tokens?scope=${scope}`))[scope]; }, // the old one of this scope stops working
+    async coach(body) { return (await api(connected(), 'POST', '/v1/coach', body, 90000, 'AI-тай холбогдож чадсангүй. Интернэтээ шалгаад дахин асуугаарай.')).text; },
     healthAt: () => Object.entries(db.records).reduce((t, [k, r]) => r.src === 'import' && k.startsWith('day:') ? Math.max(t, r.at) : t, 0),
     async deleteServerData() { await api(connected(), 'DELETE', '/v1/me'); disconnect(); },
   };
@@ -201,5 +202,5 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
 const memory = () => { const m = new Map(); return { getItem: k => m.get(k) ?? null, setItem: (k, v) => void m.set(k, v), removeItem: k => void m.delete(k) }; };
 const browser = typeof document !== 'undefined';
 if (browser) navigator.storage?.persist?.();
-export const { getState, subscribe, put, importHealth, importCronometer, exportBackup, importBackup, sync, syncStatus, connect, disconnect, token, healthAt, deleteServerData } =
+export const { getState, subscribe, put, importHealth, importCronometer, exportBackup, importBackup, sync, syncStatus, connect, disconnect, token, coach, healthAt, deleteServerData } =
   createStore(browser ? { storage: localStorage, events: window } : { storage: memory() });

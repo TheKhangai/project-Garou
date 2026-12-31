@@ -23,6 +23,7 @@ Lost token: `node create-user.mjs --remote --user <id>`. Later updates: `npx wra
 | `POST /v1/health/<token>` or `/v1/health` | ingest | the Shortcut's plain text -> `{ days, count, changed }` |
 | `GET /v1/widget` | widget | the engine's `widget()` for today at the user's own clock (UTC+8 until the phone sends its offset) |
 | `POST /v1/tokens?scope=ingest` | app | `{ ingest }` (or `widget`; both without `scope`), the old one stops working |
+| `POST /v1/coach` | app | `{ system, messages: [{ role, content }] }` -> `{ text }`, on the account's free Workers AI allowance; 429 when it is used up |
 | `GET /shortcut` | none | redirects to the signed Shortcut |
 | `GET /v1/export` | app | a backup file the app can import |
 | `DELETE /v1/me` | app | removes the records, tokens and user |
