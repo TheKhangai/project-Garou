@@ -289,3 +289,9 @@ test('food for the rest of the day adds up to what is left', () => {
   for (const left of [{ protein: 64, carbs: 283, oil: 9 }, { protein: 120, carbs: 350, oil: 45 }, { protein: 60, carbs: 60, oil: 25 }]) { const m = E.meals(left); assert.ok(Math.abs(m.protein - left.protein) < 5 && Math.abs(m.carbs - left.carbs) < 6 && m.oil < left.oil + 8, JSON.stringify([left, m])); }
   const none = E.meals({ protein: -5, carbs: -20, oil: -3 }); assert.equal(none.kcal, 0);
 });
+
+test('a muscle is ranked by the lifts really logged, each muscle on its own', () => {
+  const p = person(), mk = (ex, kgs) => kgs.map((kg, i) => ({ id: ex + i, ex, date: E.addDays('2026-12-01', i * 7), kg, reps: 8, rir: 0 }));
+  const r = E.analyse({ ...p, profile: { ...p.profile, baseline: { incline: { kg: 60, reps: 8 } } }, sets: [...mk('bench', [60, 64, 68, 72, 76]), ...mk('curl', [30, 30, 30, 30, 30])] }, '2026-12-31').rank.muscles;
+  assert.ok(r.chest.index >= 2 && r.chest.pct > 15, JSON.stringify(r.chest)); assert.equal(r.biceps.index, 0); assert.ok(Math.abs(r.chest.pct + r.chest.toNext - 30) < 0.01); assert.equal(r.calves, undefined);
+});

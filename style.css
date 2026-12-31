@@ -279,3 +279,6 @@ a.main { text-decoration: none; } .main + .btn { margin-top: 12px; } .proof td +
 .full > * + * { margin-top: 18px; } .again { display: grid; gap: 8px; justify-items: start; } .again .more { width: 100%; }
 .asks .chips { gap: 10px; } .asks .chip { padding: 10px 16px; border-radius: 22px; text-align: left; } .chat .model { display: grid; gap: 10px; min-width: 0; } .chat .model h3 { margin-top: 8px; } .chat > .dim { font-size: 14px; margin-top: -12px; } .chat .kinds li::before { display: none; } .chat .kinds { margin: 0; } .chat .kinds b { color: var(--ink); font-weight: 600; }
 .spark rect, .spark circle { stroke: none; } .state i svg { width: 28px; height: 28px; }
+.r0 { --c: #aab4bf; } .r1 { --c: #e28e26; } .r2 { --c: #d62a20; } .r3 { --c: #3488e2; } .r4 { --c: #f6d682; } /* the ranks, same colours as RANK in ui.js */
+.lv { fill: var(--c); background: var(--c); } .figure .r2, .figure .r3 { filter: drop-shadow(0 0 2px var(--c)); } .figure .r4 { filter: drop-shadow(0 0 4px var(--c)); }
+.ranks { list-style: none; padding: 0; margin: 18px 0 16px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px 20px; } .ranks li { min-width: 0; } .ranks p { display: flex; justify-content: space-between; gap: 8px; margin: 0 0 7px; font-size: 15px; } .ranks span { color: var(--c); font-weight: 650; } .ranks small { display: block; margin-top: 5px; font-size: 13px; }

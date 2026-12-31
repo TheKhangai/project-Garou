@@ -612,9 +612,11 @@ function rank({ days, sets, profile, exercises }, a, today) {
   }
   if (scores.length) out.strength = named(mean(scores));
   // each muscle: how many percent its own lifts have gained since the start. Goals cannot be used: they move up with the lift.
+  // A lift with a starting weight but no logged set has not shown anything yet: it counts only when the muscle has nothing else.
+  const logged = new Set(sets.map(s => s.ex));
   for (const m of Object.keys(MUSCLES)) {
-    const p = Object.keys(a.lifts).filter(id => exercises[id].direct.includes(m)).map(id => a.lifts[id].start > 0 ? (a.lifts[id].now / a.lifts[id].start - 1) * 100 : 0);
-    if (p.length) out.muscles[m] = { ...named(level(Math.max(0, mean(p)), CUTS.muscle)), pct: mean(p) };
+    const own = Object.keys(a.lifts).filter(id => exercises[id].direct.includes(m)), did = own.filter(id => logged.has(id)), p = (did.length ? did : own).map(id => a.lifts[id].start > 0 ? (a.lifts[id].now / a.lifts[id].start - 1) * 100 : 0);
+    if (p.length) out.muscles[m] = { ...named(level(Math.max(0, mean(p)), CUTS.muscle)), pct: mean(p), toNext: CUTS.muscle.find(c => c > Math.max(0, mean(p))) - Math.max(0, mean(p)) || null };
   }
   const mus = Object.values(out.muscles); if (mus.length) out.muscle = { ...named(mean(mus.map(m => m.score))), pct: mean(mus.map(m => m.pct)) };
   // steadiness over eight weeks: planned sessions done, and days with food logged

@@ -464,16 +464,20 @@ const FIG = [
 ];
 const GROUP = { chest: 'red', back: 'blue', traps: 'blue', fdelt: 'amber', sdelt: 'amber', rdelt: 'amber', biceps: 'green', triceps: 'green', forearms: 'green', quads: 'violet', hams: 'violet', glutes: 'violet', adductors: 'violet', calves: 'violet' }; // abs stay silver
 const hue = ex => GROUP[ex?.direct[0]] || '';
-const tone = m => shade === 'rank' ? a.rank?.muscles[m]?.index ?? -1 : !a.weekly ? -1 : [0.5, 4, 10, 20].filter(x => a.weekly[m] >= x).length - 1;
-const figPanel = () => `<section><h2 class="head">Булчин</h2><div class="switch" role="group" aria-label="Зургийн өнгө">${[['rank', 'Түвшин'], ['sets', '7 хоногийн сет']].map(([k, n]) => btn('shade', n, { cls: 'seg', v: k, more: `aria-pressed="${shade === k}"` })).join('')}</div>${figure()}</section>`;
+const tone = m => !a.weekly ? -1 : [0.5, 4, 10, 20].filter(x => a.weekly[m] >= x).length - 1;
+const figPanel = () => `<section><h2 class="head">Булчин</h2><div class="switch" role="group" aria-label="Зургийн өнгө">${[['rank', 'Цол'], ['sets', '7 хоногийн сет']].map(([k, n]) => btn('shade', n, { cls: 'seg', v: k, more: `aria-pressed="${shade === k}"` })).join('')}</div>${figure()}</section>`;
 function figure() {
-  const rank = shade === 'rank', names = rank ? E.LEVELS : ['4-өөс доош', '4–10', '10–20', '20-оос дээш'];
-  const text = m => rank ? a.rank?.muscles[m]?.name ?? 'дата алга' : `${fmt(a.weekly?.[m] ?? 0, 1)} сет`;
-  const side = (f, x, label) => { const half = f.map(([m, d]) => `<path d="${d}" class="${m ? `t${tone(m)} ${GROUP[m] || ''}` : 'skin'}"/>`).join(''); return `<g transform="translate(${x} 0)">${half}<g transform="scale(-1 1)">${half}</g></g><text x="${x}" y="226" text-anchor="middle">${label}</text>`; };
+  const rank = shade === 'rank', R = a.rank?.muscles || {}, names = rank ? E.LEVELS : ['4-өөс доош', '4–10', '10–20', '20-оос дээш'];
+  // by rank: the colour is the rank's own (the one it burns in when reached), stronger the nearer the next rank is. By sets: the colour of the muscle group, darker or lighter
+  const look = m => !m ? 'class="skin"' : !rank ? `class="t${tone(m)} ${GROUP[m] || ''}"` : !R[m] ? 'class="t-1"' : `class="lv r${R[m].index}" fill-opacity="${fmt(0.55 + 0.45 * R[m].progress, 2)}"`;
+  const side = (f, x, label) => { const half = f.map(([m, d]) => `<path d="${d}" ${look(m)}/>`).join(''); return `<g transform="translate(${x} 0)">${half}<g transform="scale(-1 1)">${half}</g></g><text x="${x}" y="226" text-anchor="middle">${label}</text>`; };
+  const all = Object.keys(MUSCLES), ranked = all.filter(m => R[m]).sort((x, y) => R[y].score - R[x].score || R[y].pct - R[x].pct), none = all.filter(m => !R[m]);
   return `<svg class="figure" viewBox="0 0 200 230" role="img" aria-label="Биеийн урд, ар тал. Утгыг доорх жагсаалтаас уншина.">${side(FIG[0], 50, 'Урд')}${side(FIG[1], 150, 'Ар')}</svg>
-  <p class="key">${names.map((n, i) => `<span><i class="sw t${i}"></i>${n}</span>`).join('')}</p>
-  <details class="more"><summary>Булчин бүрээр харах</summary><ul class="muscles">${Object.keys(MUSCLES).map(m => `<li><i class="sw t${tone(m)} ${GROUP[m] || ''}"></i>${MUSCLES[m]}<b>${text(m)}</b></li>`).join('')}</ul></details>
-  <p class="dim">${rank ? 'Дасгалууд нь эхэлснээс хойш хэдэн хувь хүчтэй болсныг харуулна: 5% Бар, 15% Чөтгөр, 30% Луу, 50% Бурхан.' : `Сүүлийн 4 долоо хоногийн дундаж. Туслах булчинд хагас сет тооцсон. 4–10 сет хамгийн үр ашигтай. <a href="${SOURCES.volume[2]}" target="_blank" rel="noopener">Pelland et al.</a>`}</p>`;
+  <p class="key">${names.map((n, i) => `<span><i class="sw ${rank ? `lv r${i}` : `t${i}`}"></i>${n}</span>`).join('')}</p>
+  ${rank ? `<ul class="ranks">${ranked.map(m => { const r = R[m]; return `<li class="r${r.index}"><p><b>${MUSCLES[m]}</b><span>${r.name}</span></p>${bar(r.next ? r.progress : 1, `${MUSCLES[m]}: ${r.name}`)}<small>${fmt(r.pct, 1, true)}%${r.toNext ? `, ${r.next} хүртэл ${fmt(r.toNext, 1)}%` : ''}</small></li>`; }).join('')}</ul>
+  <p class="dim">Тухайн булчингийн дасгалууд эхэлснээс хойш хэдэн хувь хүчтэй болсноор цол нь ахина: 5% Бар, 15% Чөтгөр, 30% Луу, 50% Бурхан.${none.length ? ` ${none.map(m => MUSCLES[m]).join(', ')}: шууд ажиллуулдаг дасгал бүртгээгүй.` : ''}</p>`
+  : `<details class="more"><summary>Булчин бүрээр харах</summary><ul class="muscles">${all.map(m => `<li><i class="sw t${tone(m)} ${GROUP[m] || ''}"></i>${MUSCLES[m]}<b>${fmt(a.weekly?.[m] ?? 0, 1)} сет</b></li>`).join('')}</ul></details>
+  <p class="dim">Сүүлийн 4 долоо хоногийн дундаж. Туслах булчинд хагас сет тооцсон. 4–10 сет хамгийн үр ашигтай. <a href="${SOURCES.volume[2]}" target="_blank" rel="noopener">Pelland et al.</a></p>`}`;
 }
 
 // ---------- sheets ----------
