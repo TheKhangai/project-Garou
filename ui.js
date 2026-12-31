@@ -86,7 +86,9 @@ function wolf(k, { art = 'howl', blood = false, label = '', cls = '' } = {}) {
 
 const WORD = { good: 'Сайн', warn: 'Анхаар', bad: 'Зас', info: 'Мэдээлэл' };
 const MARK = { good: '<path d="m7 12.500 3.500 3.500L17 8.500"/>', warn: '<path d="M12 7v6.500M12 16.800v.2"/>', bad: '<path d="m8 8 8 8M16 8l-8 8"/>', info: '<path d="M12 11v6M12 7.500v.2"/>' };
-const finding = (f, extra = '') => `<article class="finding ${f.level}"><i role="img" aria-label="${WORD[f.level]}">${icon(MARK[f.level])}</i><div><h3>${esc(f.title)}</h3><p class="do">${esc(f.action)}</p>${extra}<details class="why"><summary>Яагаад?</summary><p>${esc(f.detail)}</p>${f.src.length ? `<p class="cite">${f.src.map(i => `<a href="${esc(SOURCES[i][2])}" target="_blank" rel="noopener">${esc(SOURCES[i][0].split(',')[0])}</a>`).join('')}</p>` : ''}</details></div></article>`;
+const SURE = ['Баттай биш', 'Дунд зэрэг', 'Итгэлтэй'];
+const sure = s => s ? `<p class="sure s${s.level}"><svg viewBox="0 0 16 12" aria-hidden="true"><rect x="0" y="8" width="4" height="4" rx="1"/><rect x="6" y="4" width="4" height="8" rx="1"/><rect x="12" y="0" width="4" height="12" rx="1"/></svg><span><b>${SURE[s.level]}.</b> ${esc(s.basis)}.${s.next ? ` ${esc(s.next)}.` : ''}</span></p>` : '';
+const finding = (f, extra = '') => `<article class="finding ${f.level}"><i role="img" aria-label="${WORD[f.level]}">${icon(MARK[f.level])}</i><div><h3>${esc(f.title)}</h3><p class="do">${esc(f.action)}</p>${sure(f.sure || f.area === 'plan' && { level: 2, basis: 'Хөтөлбөрөөс шууд тоолсон, дата хүлээх хэрэггүй', next: '' })}${extra}<details class="why"><summary>Яагаад?</summary><p>${esc(f.detail)}</p>${f.src.length ? `<p class="cite">${f.src.map(i => `<a href="${esc(SOURCES[i][2])}" target="_blank" rel="noopener">${esc(SOURCES[i][0].split(',')[0])}</a>`).join('')}</p>` : ''}</details></div></article>`;
 
 // Line chart, x = day number. One lightness per role instead of hues: every chart here has one subject.
 const charts = {};

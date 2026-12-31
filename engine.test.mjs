@@ -295,3 +295,10 @@ test('a muscle is ranked by the lifts really logged, each muscle on its own', ()
   const r = E.analyse({ ...p, profile: { ...p.profile, baseline: { incline: { kg: 60, reps: 8 } } }, sets: [...mk('bench', [60, 64, 68, 72, 76]), ...mk('curl', [30, 30, 30, 30, 30])] }, '2026-12-31').rank.muscles;
   assert.ok(r.chest.index >= 2 && r.chest.pct > 15, JSON.stringify(r.chest)); assert.equal(r.biceps.index, 0); assert.ok(Math.abs(r.chest.pct + r.chest.toNext - 30) < 0.01); assert.equal(r.calves, undefined);
 });
+
+test('advice says how firm it is, and gets firmer as data comes in', () => {
+  const today = '2026-12-31', at = n => { const p = person(); p.days = {}; for (let i = n; i >= 0; i--) p.days[E.addDays(today, -i)] = { kg: 70 + (i % 3) / 10, kcal: 2500 + (i % 5) * 40, protein: 90, sleep: 6 }; return Object.fromEntries(E.analyse(p, today).findings.map(f => [f.area, f.sure])); };
+  const early = at(5), later = at(16), firm = at(80);
+  assert.equal(early.protein.level, 0); assert.match(early.protein.next, /7 өдөр/); assert.equal(firm.protein.level, 2); assert.equal(firm.protein.next, '');
+  assert.equal(later.energy.level, 0); assert.equal(firm.energy.level, 2); assert.equal(early.data, undefined);
+});

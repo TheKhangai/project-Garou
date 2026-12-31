@@ -435,7 +435,7 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
       const h = strengthHistory(sets, id, exercises, ctx).filter(x => x[0] >= t0 - 83), t = trend(h);
       if (t && t.n >= 4 && t.span >= 14) {
         const now = t.at(h.at(-1)[0]);
-        out.strength[id] = { now, slope: t.slope * 7, slopeSe: t.se / 1.73 * 7, perWeek: t.slope * 7 / now * 100, se: t.se / 1.73 * 7 / now * 100 };
+        out.strength[id] = { n: t.n, now, slope: t.slope * 7, slopeSe: t.se / 1.73 * 7, perWeek: t.slope * 7 / now * 100, se: t.se / 1.73 * 7 / now * 100 };
       }
     }
     out.stalled = stalled({ sets, exercises, profile }, ctx, today);
@@ -496,9 +496,31 @@ export function analyse({ days, sets, profile, exercises, goals = {}, cardio = [
     add('cardio', hungry ? 'warn' : 'good', hungry ? 'Кардиогийн илчлэгийг нөхөж идээгүй байна' : 'Кардио булчинд саад болохгүй', `Сүүлийн 7 хоногт ${Math.round(out.cardio.week)} минут. Өдөрт дунджаар ${Math.round(out.cardio.burn)} ккал.`,
       hungry ? `Кардиогоо үлдээгээд өдрийн зорилтоо гүйцээж ид: ${Math.round(targetKcal / 10) * 10} ккал. Кардио үүнд аль хэдийн орсон.` : 'Хүчний дасгалын дараа хий. Өдрийн илчлэгийн зорилтод аль хэдийн орсон, нэмж идэх хэрэггүй.', ['concurrent', 'acsm', 'compensation']);
   }
+  confidence(out, { protein: prot.length, food: Math.min(oils.length, carbs.length), sleep: slp.length, steps: steps.length, waist: wt, first: recent.length ? t0 - dayNum(recent.reduce((a, s) => s.date < a ? s.date : a, today)) + 1 : 0 });
   const order = { bad: 0, warn: 1, info: 2, good: 3 };
   out.findings.sort((a, b) => order[a.level] - order[b.level]);
   return out;
+}
+
+// How far each finding can be trusted, from the amount of the lifter's own data behind it. 0 = early sign, 1 = fair, 2 = firm. `basis` says on what, `next` what makes it firmer.
+// The steps are our own choice. For calories they follow the filter's error, which on simulated people was about 190 kcal after 2 weeks, 140 after 4 and 90 after 8.
+function confidence(a, n) {
+  const count = (have, mid, high, what) => ({ level: have >= high ? 2 : have >= mid ? 1 : 0, basis: `${what} ${have} өдөр бүртгэсэн`, next: have >= high ? '' : `${have >= mid ? high : mid} өдөр болоход батжина` });
+  const food = () => !a.measured ? { level: 0, basis: 'Зарцуулалт нь томьёоны таамаг', next: '10 өдөр хоолоо бүтэн бүртгэхэд батжина' }
+    : { level: a.tdeeSe <= 110 ? 2 : a.tdeeSe <= 160 ? 1 : 0, basis: `Зарцуулалтын алдаа ±${Math.round(a.tdeeSe / 10) * 10} ккал`, next: a.tdeeSe <= 110 ? '' : 'Жин, хоолоо өдөр бүр бүртгэхэд багасна' };
+  const seen = Object.values(a.strength || {}).map(s => s.n).sort((x, y) => x - y), mid = seen[seen.length >> 1] || 0;
+  const rules = {
+    energy: f => { const s = food(); return f.level === 'warn' && s.level ? { level: 1, basis: `${s.basis}, хурд чинь зорилтот хүрээнд байж ч магадгүй`, next: 'Тоог биш, чиглэлийг нь дага' } : s; }, // a gap smaller than its own error is never firm
+    cardio: () => { const f = food(); return { ...f, level: Math.min(f.level, 1), basis: 'Кардиогийн илчлэг томьёоноос', next: '' }; }, // the formula is 10-20% off for one person however long they log
+    protein: () => count(n.protein, 7, 10, 'Сүүлийн 2 долоо хоногт'), macro: () => count(n.food, 7, 10, 'Сүүлийн 2 долоо хоногт'), sleep: () => count(n.sleep, 7, 10, 'Сүүлийн 2 долоо хоногт'), steps: () => count(n.steps, 10, 20, 'Сүүлийн 4 долоо хоногт'),
+    volume: () => ({ ...count(n.first, 14, 21, ''), basis: `Дасгалаа ${n.first} өдөр бүртгэсэн` }),
+    effort: () => ({ level: n.first >= 14 ? 1 : 0, basis: 'RIR-ийг өөрөө баримжаалдаг', next: '' }),
+    progress: () => ({ level: mid >= 10 ? 2 : mid >= 6 ? 1 : 0, basis: `Дасгал бүрийг ${mid} орчим удаа хийсэн`, next: mid >= 10 ? '' : `${mid >= 6 ? 10 : 6} удаа болоход батжина` }),
+    body: () => ({ level: Math.abs(a.comp.lean) > a.comp.error ? 1 : 0, basis: 'Жингийн өөхний хэмжилт усаар хэлбэлздэг', next: '' }),
+    waist: () => { const k = n.waist?.n || 0; return { level: k >= 6 && n.waist.span >= 35 ? 2 : k >= 4 && n.waist.span >= 21 ? 1 : 0, basis: `Бүсэлхийг 8 долоо хоногт ${k} удаа хэмжсэн`, next: k >= 6 && n.waist.span >= 35 ? '' : 'Долоо хоног бүр хэмжихэд батжина' }; },
+    attend: () => ({ level: 2, basis: 'Бүртгэсэн дасгалыг тоолсон', next: '' }),
+  };
+  for (const f of a.findings) if (f.src.length && rules[f.area]) f.sure = rules[f.area](f);
 }
 
 // ---------- is it working ----------
