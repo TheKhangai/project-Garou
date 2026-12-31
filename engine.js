@@ -800,6 +800,41 @@ export function widget(state, today) {
   };
 }
 
+// ---------- notifications: only what still can be acted on, and nothing on a good day ----------
+export const NOTICE_HOURS = [8, 14, 17, 20];
+export function nextNotice(now, tz) { // ms of the next look, at the user's own clock
+  const local = now + tz * 60000, day = Math.floor(local / 864e5) * 864e5;
+  return [...NOTICE_HOURS, NOTICE_HOURS[0] + 24].map(h => day + h * 36e5).find(t => t > local) - tz * 60000;
+}
+export function notices(state, today, hour, tz) {
+  const { days, sets, profile, exercises } = state, out = [], d = days[today] || {};
+  const ago = dates => { const last = dates.filter(x => x <= today).sort().at(-1); return last ? dayNum(today) - dayNum(last) : null; };
+  const has = key => Object.keys(days).filter(x => Number.isFinite(days[x][key]));
+  if (hour === 8) {
+    const gap = ago(has('kg'));
+    if (gap === 4 || gap === 8) out.push({ tag: 'weight', title: 'Өнөө өглөө жингээ үз', body: `${gap} хоног жин ороогүй. Илчлэгийн зорилт чинь үүнээс бодогддог.` });
+    const v = weekday(today) === 1 && verdict(analyse(state, today));
+    if (v && v.state === 'stuck' && v.block) out.push({ tag: 'week', title: v.block.title, body: v.block.action });
+  }
+  // training: at the first look an hour or more after this lifter usually starts
+  const plan = todayPlan(state, today), idle = ago(sets.map(x => x.date));
+  if (plan.items.length && idle !== 0 && (idle === null || idle <= 10)) {
+    const first = {}; for (const x of sets) { const at = new Date(x.t + tz * 60000).toISOString(); if (at.slice(0, 10) === x.date) first[x.date] = Math.min(first[x.date] ?? 24, +at.slice(11, 13) + at.slice(14, 16) / 60); }
+    const last = Object.keys(first).sort().slice(-8).map(k => first[k]).sort((x, y) => x - y), usual = last.length >= 3 ? last[Math.floor(last.length / 2)] : 16;
+    if (hour === NOTICE_HOURS.find(h => h > 8 && h >= usual + 1)) { const i = plan.items[0], t = i.target; out.push({ tag: 'train', title: `Өнөөдөр ${SESSIONS[plan.session]}`, body: `Эхнийх нь ${i.name}${t ? `, ${Math.round(t.kg * 100) / 100} кг × ${t.reps}` : ''}.` }); }
+  }
+  const a = hour === 20 ? analyse(state, today) : { empty: true }; // the costly part, only when it is needed
+  if (!a.empty) {
+    const gap = ago(has('kcal')), kcal = profile.mode === 'cut' ? 0 : a.targetKcal - (d.kcal || 0), protein = a.macro.protein - (d.protein || 0);
+    if (gap > 0 && gap <= 2) out.push({ tag: 'food', title: 'Өнөөдрийн хоол ороогүй байна', body: 'Cronometer-ээ нээж бүртгээд хаа.' });
+    else if (gap === 0 && (kcal >= 300 || Number.isFinite(d.protein) && protein >= 25)) {
+      const p = plate({ carbs: profile.mode === 'cut' ? 0 : a.macro.carbs - (d.carbs || 0), protein }, hour), eat = [p.rice >= 30 && `${p.rice} г будаа`, p.chicken >= 30 && `${p.chicken} г тахианы цээж`].filter(Boolean);
+      out.push({ tag: 'food', title: [kcal >= 300 && `${Math.round(kcal / 10) * 10} ккал`, Number.isFinite(d.protein) && protein >= 25 && `${Math.round(protein)} г уураг`].filter(Boolean).join(', ') + ' дутуу', body: eat.length ? `Унтахаасаа өмнө жишээ нь ${eat.join(', ')}.` : 'Унтахаасаа өмнө нөх.' });
+    }
+  }
+  return out;
+}
+
 export function fmt(x, digits = 0, sign = false) {
   const s = Math.abs(x).toFixed(digits);
   return (Number(s) === 0 ? '' : x < 0 ? '−' : sign ? '+' : '') + s;

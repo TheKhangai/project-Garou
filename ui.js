@@ -32,6 +32,9 @@ function read() {
   seen = s = st; today = now;
   a = s.profile ? E.analyse(s, today) : { empty: true, findings: [] };
 }
+// Notifications: this phone's subscription, and the public half of the server's key (the private half is the Worker secret VAPID)
+let phonePush = null;
+const PUSH_KEY = Uint8Array.from(atob('BOHp2zmFGeHfc3UYt2GvwfJY8EF8SJtjLAPH3E36ECUNdTXhfd8nP_U_uhLkAD2DqUMChm_s1Nk8wSYj-zjv1RI'.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
 const planOf = () => s.profile.plan || E.DEFAULT_PLAN;
 
 // ---------- drawing: patch the page in place, so focus, scroll and open sections survive ----------
@@ -578,6 +581,7 @@ const sheets = {
     ${part('smith', 'Smith bar-ийн жин', p.smithBar ? `${n2(p.smithBar)} кг` : '0 кг, bar тооцохгүй', form('smith', `<p>Smith дээр та нэг талын жингээ бичдэг. Bar-ийн жинг мэдэхгүй бол 1RM бодсоноос бага гарна. Машин бүрийнх өөр, голдуу 7–20 кг: наалт дээр нь бичсэн байдаг, эсвэл ажилтнаас асуу.</p>${field('smith', 'smithBar', 'Bar, кг', p.smithBar ? n2(p.smithBar) : '')}${save()}`))}
     ${part('server', 'Бүртгэл', on ? word : 'Бүртгүүлээгүй', on ? `<p>${st.message ? esc(st.message) : 'Дата чинь серверт хадгалагдаж байна.'}</p>${ui.face ? '<p class="dim">Өөр утсанд Face ID-аар нэвтэрнэ.</p>' : `<p>Face ID нэмбэл утсаа сольсон ч нэг даралтаар нэвтэрнэ.</p>${btn('addface', 'Face ID нэмэх', { more: busy ? 'disabled' : '' })}`}<div class="btns">${btn('sync', 'Одоо синк хийх')}${btn('disconnect', 'Гарах')}</div>` : `${st.message ? `<p>${esc(st.message)}</p>` : ''}${account()}<details class="more"><summary>Өөрийн серверт холбох</summary>${serverForm()}</details>`)}
     ${row('open', 'phone', 'Apple Health холбох', S.healthAt() ? `Дата ${ago(S.healthAt()).toLowerCase()} орсон` : 'Жин, хоол, алхам өөрөө орно')}${on ? row('open', 'widget', 'Lock screen widget', 'Scriptable апп') : ''}
+    ${on ? part('push', 'Мэдэгдэл', phonePush ? 'Асаалттай' : 'Унтраалттай', `<p>Дасгалын өдөр хийгээгүй, оройн хоол дутуу, жин 4 хоног ороогүй үед л ирнэ. Болж байгаа өдөр юу ч ирэхгүй.</p>${phonePush ? btn('pushoff', 'Унтраах') : btn('pushon', busy ? 'Асааж байна…' : 'Асаах', { cls: 'main', more: busy ? 'disabled' : '' })}`) : ''}
     ${part('csv', 'Cronometer CSV', 'Хуучин хоолны түүх', `<p>cronometer.com дээр More, Account, Export Data, <b>Daily Nutrition</b>.</p><label class="btn file">CSV сонгох<input type="file" data-c="csv" accept=".csv,text/csv"></label>`)}
     ${part('data', 'Нөөц ба устгах', 'JSON файл', `<p>${on ? 'Дата энэ утсанд, хуулбар нь таны серверт байна.' : 'Дата зөвхөн энэ утсанд байна. Аппыг устгавал хамт устах тул сард нэг нөөцөл.'}</p><div class="btns">${btn('export', 'Нөөц татах')}<label class="btn file">Сэргээх<input type="file" data-c="backup" accept="application/json,.json"></label></div>${on ? btn('erase', 'Серверээс бүх датаг устгах', { cls: 'danger' }) : ''}`)}`;
   },
@@ -841,7 +845,19 @@ const acts = {
   sync() { S.sync(); },
   signup: () => enter(signUp), signin: () => enter(signIn),
   async addface() { busy = true; render(); try { await signUp(S.syncStatus().url, S.appToken()); keep({ face: true }); toast('Face ID нэмэгдлээ.'); } catch (e) { toast(e.message); } busy = false; render(); },
-  disconnect() { if (confirm('Серверээс салгах уу? Утсан дээрх дата хэвээр үлдэнэ.')) { S.disconnect(); keys = null; } },
+  async pushon() {
+    if (!globalThis.PushManager || !globalThis.Notification) return toast('Эхлээд аппаа Home Screen дээр нэмээд, тэндээсээ нээгээрэй. iOS 16.4-өөс дээш байх ёстой.');
+    busy = true; render();
+    try {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Зөвшөөрөөгүй байна. iPhone-ийн Settings, Notifications, FF2FF дээр асаагаарай.');
+      const sub = await (await navigator.serviceWorker.ready).pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: PUSH_KEY });
+      try { await S.push(sub.toJSON()); } catch (e) { await sub.unsubscribe(); throw e; }
+      phonePush = sub; toast('Мэдэгдэл аслаа.');
+    } catch (e) { toast(e.message); }
+    busy = false; render();
+  },
+  async pushoff() { await phonePush?.unsubscribe(); phonePush = null; render(); }, // the server drops the address when the push service says it is gone
+  disconnect() { if (confirm('Серверээс салгах уу? Утсан дээрх дата хэвээр үлдэнэ.')) { acts.pushoff(); S.disconnect(); keys = null; } },
   async link(scope) {
     busy = true; render();
     try {
@@ -871,7 +887,7 @@ const acts = {
     if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
     const l = document.createElement('a'); l.href = URL.createObjectURL(file); l.download = file.name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4);
   },
-  async erase() { if (confirm('Серверт байгаа бүх дата, нэвтрэх token хамт устана, сэргээх боломжгүй. Устгах уу?')) try { await S.deleteServerData(); toast('Серверийн датаг устгалаа. Утсан дээрх нь хэвээр.'); } catch (e) { toast(e.message); } },
+  async erase() { if (confirm('Серверт байгаа бүх дата, нэвтрэх token хамт устана, сэргээх боломжгүй. Устгах уу?')) try { await S.deleteServerData(); await acts.pushoff(); toast('Серверийн датаг устгалаа. Утсан дээрх нь хэвээр.'); } catch (e) { toast(e.message); } },
   ask(v) { ask(v); }, momentoff() { $('#moment').close(); },
 };
 document.addEventListener('click', e => {
@@ -913,3 +929,4 @@ setInterval(() => { const c = $('#clock'); if (c && ui.rest) Date.now() - ui.res
 S.subscribe(render);
 render();
 navigator.serviceWorker?.register('sw.js');
+navigator.serviceWorker?.ready.then(r => r.pushManager?.getSubscription()).then(x => { if (x) { phonePush = x; render(); } });

@@ -18,6 +18,7 @@ iPhone     ┘                                         ↑↓ POST /v1/sync
 | `coach.js` | builds the AI prompt, sends it through the store | engine, store |
 | `rise.js` | draws the rank ceremony on a canvas | nothing |
 | `passkey.js`, `server/passkey.js` | Face ID sign-up and sign-in, browser half and server half | nothing |
+| `server/push.js` | seals and sends a notification (Web Push); what is worth sending is `notices()` in the engine, a cron in the Worker asks it at 8, 14, 17 and 20 o'clock | nothing |
 | `ui.js`, `style.css`, `index.html` | screens only. Never touches localStorage or fetch | engine, store, coach |
 | `server/` | Cloudflare Worker + D1 | engine, records |
 | `widget/garou.js` | Scriptable script | nothing |

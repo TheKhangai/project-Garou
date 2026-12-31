@@ -91,7 +91,7 @@ export function toState(records, offset = -new Date().getTimezoneOffset()) {
     if (r.kind === 'cardio') s.cardio.push({ id: r.id, ...v });
     if (r.kind === 'custom') s.exercises[r.id] = v;
     if (r.kind === 'goal') s.goals[r.id] = v;
-    if (r.kind === 'profile') s.profile = { ...v, age: new Date().getFullYear() - v.born, plan: v.plan || structuredClone(DEFAULT_PLAN) };
+    if (r.kind === 'profile') s.profile = { ...v, age: new Date(Date.now() + offset * 60000).getUTCFullYear() - v.born, plan: v.plan || structuredClone(DEFAULT_PLAN) };
   }
   s.sets.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : a.t - b.t);
   return s;

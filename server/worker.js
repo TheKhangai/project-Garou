@@ -1,6 +1,7 @@
-import { addDays, parseHealth, widget } from '../engine.js';
+import { addDays, nextNotice, notices, parseHealth, widget } from '../engine.js';
 import { clean, fromDays, toState } from '../records.js';
 import { checkNew, checkSigned } from './passkey.js';
+import { send, validSub } from './push.js';
 
 const MAX_BODY = 1_000_000, MAX_CHANGES = 500, MAX_IMPORT = 5000, MAX_RECORDS = 50_000, PAGE = 500, MAX_USERS = 100, ASKS = 15; // the last two share out the free plan, see README
 const SHORTCUT = 'https://thekhangai.github.io/project-Garou/shortcut/Garou.shortcut';
@@ -143,15 +144,49 @@ const OLD = `WITH e AS MATERIALIZED (SELECT value->>'ex' ex, max(value->>'date')
   SELECT * FROM (${ROW} 'day' AND id < ?2 ORDER BY id LIMIT 1) UNION SELECT * FROM (${ROW} 'day' AND id < ?2 AND id LIKE '%:kg' ORDER BY id DESC LIMIT 5)
   UNION SELECT r.kind, r.id, r.value, r.at, r.hand, r.seq FROM records r CROSS JOIN e ON e.ex = r.value->>'ex' WHERE r.user_id = ?1 AND r.kind = 'set' AND r.value IS NOT NULL AND r.value->>'date' < ?2 AND (r.value->>'date' IN (e.last, e.first) OR r.value->>'kg' = e.top)`;
 
+async function recent(db, u, today, last) {
+  const from = addDays(today, -90), old = last?.old && last.key.endsWith(today) ? last.old : rows(await db.prepare(OLD).bind(u.id, from).all()); // shortcut: a set older than 90 days that is edited now shows in the widget tomorrow
+  return { old, state: toState([...old, ...rows(await db.prepare(FRESH).bind(u.id, from).all())], u.tz) };
+}
+const localTime = u => new Date(Date.now() + u.tz * 60000).toISOString();
+
 async function lockScreen(request, db) {
-  const u = await user(request, db, 'widget'), today = new Date(Date.now() + u.tz * 60000).toISOString().slice(0, 10), key = `${u.seq} ${today}`, from = addDays(today, -90);
+  const u = await user(request, db, 'widget'), today = localTime(u).slice(0, 10), key = `${u.seq} ${today}`;
   const last = u.lock && JSON.parse(u.lock); if (last?.key === key) return last.data; // nothing changed since the last answer
-  const old = last?.old && last.key.endsWith(today) ? last.old : rows(await db.prepare(OLD).bind(u.id, from).all()); // shortcut: a set older than 90 days that is edited now shows in the widget tomorrow
-  const state = toState([...old, ...rows(await db.prepare(FRESH).bind(u.id, from).all())], u.tz);
+  const { old, state } = await recent(db, u, today, last);
   if (!state.profile) throw new HttpError(409, 'FF2FF аппаа нээж профайлаа бөглөөд сервертэй холбоно уу.');
   const data = widget(state, today);
   await db.prepare('UPDATE users SET lock = ? WHERE id = ?').bind(JSON.stringify({ key, data, old }), u.id).run();
   return data;
+}
+
+// ---------- notifications ----------
+async function subscribe(request, db, env) {
+  const u = await user(request, db, 'app'), sub = await json(request);
+  if (!validSub(sub)) throw new HttpError(400, 'Энэ төхөөрөмжийн мэдэгдлийн хаяг танигдсангүй.');
+  // the first message proves the whole way to the phone works before anything is promised
+  const status = await send(sub, { tag: 'hello', title: 'Мэдэгдэл асаалттай', body: 'Дасгал, хоол, жин дутсан үед л бичнэ. Болж байгаа өдөр чимээгүй.' }, env.VAPID).catch(() => 0);
+  if (status < 200 || status > 299) { console.error('push', status); throw new HttpError(502, 'Мэдэгдэл илгээж чадсангүй. Дахин оролдоно уу.'); }
+  const now = Date.now();
+  await db.batch([db.prepare('INSERT OR REPLACE INTO pushes (endpoint, user_id, p256dh, auth, due, created) VALUES (?, ?, ?, ?, ?, ?)').bind(sub.endpoint, u.id, sub.keys.p256dh, sub.keys.auth, nextNotice(now, u.tz), now),
+    db.prepare('DELETE FROM pushes WHERE user_id = ?1 AND endpoint NOT IN (SELECT endpoint FROM pushes WHERE user_id = ?1 ORDER BY created DESC LIMIT 5)').bind(u.id)]);
+  return { on: true };
+}
+
+// shortcut: one phone a run, because a free run has 10 ms of CPU. Every 5 minutes with 4 looks a day carries about 70 phones; then run it every minute.
+async function remind(db, env) {
+  const now = Date.now(), p = await db.prepare('SELECT p.*, u.id, u.seq, u.tz, u.lock FROM pushes p JOIN users u ON u.id = p.user_id WHERE p.due <= ? ORDER BY p.due LIMIT 1').bind(now).first();
+  if (!p) return;
+  await db.prepare('UPDATE pushes SET due = ? WHERE endpoint = ?').bind(nextNotice(now, p.tz), p.endpoint).run(); // first, so a failure is never repeated every five minutes
+  if (now - p.due > 2 * 36e5) return; // the server was down: too late to be useful
+  const today = localTime(p).slice(0, 10), hour = new Date(p.due + p.tz * 60000).getUTCHours(), last = p.lock && JSON.parse(p.lock), { old, state } = await recent(db, p, today, last);
+  if (!last?.key.endsWith(today)) await db.prepare('UPDATE users SET lock = ? WHERE id = ?').bind(JSON.stringify({ key: `- ${today}`, old }), p.id).run(); // the costly old rows are read once a day, for the widget too
+  if (!state.profile) return;
+  for (const n of notices(state, today, hour, p.tz)) {
+    const status = await send({ endpoint: p.endpoint, keys: p }, n, env.VAPID);
+    if (status === 404 || status === 410) return db.prepare('DELETE FROM pushes WHERE endpoint = ?').bind(p.endpoint).run(); // turned off on the phone
+    if (status > 299) console.error('push', status);
+  }
 }
 
 async function tokens(request, db) {
@@ -171,7 +206,7 @@ async function backup(request, db) {
 
 async function erase(request, db) {
   const { id } = await user(request, db, 'app');
-  await db.batch(['DELETE FROM records WHERE user_id = ?', 'DELETE FROM passkeys WHERE user_id = ?', 'DELETE FROM tokens WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map(q => db.prepare(q).bind(id)));
+  await db.batch(['DELETE FROM pushes WHERE user_id = ?', 'DELETE FROM records WHERE user_id = ?', 'DELETE FROM passkeys WHERE user_id = ?', 'DELETE FROM tokens WHERE user_id = ?', 'DELETE FROM users WHERE id = ?'].map(q => db.prepare(q).bind(id)));
   return { deleted: true };
 }
 
@@ -196,9 +231,10 @@ async function coach(request, db, { AI: ai }) {
   throw new HttpError(502, 'AI хариулсангүй. Дахин оролдоно уу.');
 }
 
-const ROUTES = { 'POST /v1/challenge': challenge, 'POST /v1/signup': signup, 'POST /v1/signin': signin, 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
+const ROUTES = { 'POST /v1/challenge': challenge, 'POST /v1/signup': signup, 'POST /v1/signin': signin, 'POST /v1/coach': coach, 'POST /v1/sync': sync, 'POST /v1/health': health, 'GET /v1/widget': lockScreen, 'POST /v1/tokens': tokens, 'POST /v1/push': subscribe, 'GET /v1/export': backup, 'DELETE /v1/me': erase };
 
 export default {
+  async scheduled(event, env) { await remind(env.DB, env); },
   async fetch(request, env) {
     const origin = request.headers.get('origin'), path = new URL(request.url).pathname, route = `${request.method} ${INGEST.test(path) ? '/v1/health' : path}`;
     const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', vary: 'Origin', ...(origin && ORIGIN.test(origin) && { 'access-control-allow-origin': origin }) };

@@ -183,3 +183,41 @@ test('coach: a person gets a fixed number of questions a day', async () => {
   for (let i = 0; i < 15; i++) assert.equal((await go()).status, 200); assert.equal((await go()).status, 429); assert.equal(ran, 15); assert.equal(asks, `${day} 15`);
   asks = '2020-01-01 15'; assert.equal((await go()).status, 200);
 });
+
+test('push: only the owner, only real push services, and the phone can read what was sealed', async t => {
+  assert.equal((await call('POST', '/v1/push', { auth: narrow.widget, body: {} })).status, 403);
+  const { createECDH, createHmac, createDecipheriv, createPublicKey, generateKeyPairSync, randomBytes, verify } = await import('node:crypto');
+  const phoneKey = createECDH('prime256v1'), pub = phoneKey.generateKeys(), auth = randomBytes(16), sub = { endpoint: 'https://web.push.apple.com/abc', keys: { p256dh: pub.toString('base64url'), auth: auth.toString('base64url') } };
+  for (const endpoint of ['http://web.push.apple.com/a', 'https://evil.test/a', 'https://web.push.apple.com.evil.test/a', 'https://evilpush.apple.com/a', 'https://web.push.apple.com:444/a', 'x']) assert.equal((await call('POST', '/v1/push', { body: { ...sub, endpoint } })).status, 400, endpoint);
+  assert.equal((await call('POST', '/v1/push', { body: { ...sub, keys: { p256dh: 'x', auth: 'y' } } })).status, 400);
+
+  const vapid = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' }), sent = []; let status = 201;
+  t.mock.method(globalThis, 'fetch', async (url, o) => { sent.push({ url, ...o }); return new Response(null, { status }); });
+  // the same tables as the real server, in memory
+  const { DatabaseSync } = await import('node:sqlite'), sql = new DatabaseSync(':memory:'); sql.exec(readFileSync(`${cwd}/schema.sql`, 'utf8'));
+  const DB = { prepare: q => { const st = v => ({ first: async () => sql.prepare(q).get(...v) ?? null, all: async () => ({ results: sql.prepare(q).all(...v) }), run: async () => sql.prepare(q).run(...v) }); return { bind: (...v) => st(v), ...st([]) }; }, batch: l => Promise.all(l.map(x => x.run())) }, env = { DB, VAPID: JSON.stringify(vapid) };
+  const app = 'a'.repeat(43), { createHash } = await import('node:crypto');
+  sql.exec(`INSERT INTO users (id, created) VALUES ('u', 1); INSERT INTO tokens VALUES ('${createHash('sha256').update(app).digest('hex')}', 'u', 'app', 1)`);
+  const go = () => worker.fetch(new Request('https://x.test/v1/push', { method: 'POST', headers: { authorization: `Bearer ${app}` }, body: JSON.stringify(sub) }), env), count = () => sql.prepare('SELECT count(*) n FROM pushes').get().n;
+  status = 403; assert.equal((await go()).status, 502); assert.equal(count(), 0); // not promised unless it arrived
+  status = 201; assert.equal((await go()).status, 200); assert.equal(count(), 1);
+
+  const open = body => { // RFC 8291 from the phone's side
+    const b = Buffer.from(body), salt = b.subarray(0, 16), from = b.subarray(21, 86), h = (k, d) => createHmac('sha256', k).update(d).digest(), one = Buffer.from([1]);
+    const ikm = h(h(auth, phoneKey.computeSecret(from)), Buffer.concat([Buffer.from('WebPush: info\0'), pub, from, one])), prk = h(salt, ikm), key = h(prk, Buffer.concat([Buffer.from('Content-Encoding: aes128gcm\0'), one])).subarray(0, 16), iv = h(prk, Buffer.concat([Buffer.from('Content-Encoding: nonce\0'), one])).subarray(0, 12);
+    const c = createDecipheriv('aes-128-gcm', key, iv); c.setAuthTag(b.subarray(-16)); const out = Buffer.concat([c.update(b.subarray(86, -16)), c.final()]); assert.equal(out.at(-1), 2); return JSON.parse(out.subarray(0, -1));
+  };
+  assert.equal(open(sent.at(-1).body).tag, 'hello');
+  const [, head, claim, sig] = sent.at(-1).headers.authorization.match(/^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=[\w-]{87}$/), c = JSON.parse(Buffer.from(claim, 'base64url'));
+  assert.equal(c.aud, 'https://web.push.apple.com'); assert.ok(c.exp * 1000 - Date.now() < 24 * 36e5);
+  assert.ok(verify('sha256', Buffer.from(`${head}.${claim}`), { key: createPublicKey({ key: vapid, format: 'jwk' }), dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')));
+
+  // the clock: 20:00 in Ulaanbaatar with yesterday's food and none today
+  const eight = Date.parse('2027-01-05T12:00:00Z'), put = (kind, id, value, seq) => sql.prepare('INSERT INTO records VALUES (?, ?, ?, ?, ?, 1, ?)').run('u', kind, id, JSON.stringify(value), 1, seq), due = x => sql.prepare('UPDATE pushes SET due = ?').run(x);
+  put('profile', 'me', { sex: 'm', born: 2000, height: 175, goalKg: 80, mode: 'gain', plan: { days: {}, sessions: {} }, baseline: {} }, 1); put('day', '2027-01-04:kg', 70, 2); put('day', '2027-01-04:kcal', 2500, 3);
+  t.mock.method(Date, 'now', () => eight + 60000); due(eight); const n = sent.length;
+  await worker.scheduled({}, env); assert.equal(sent.length, n + 1); assert.equal(open(sent.at(-1).body).tag, 'food');
+  await worker.scheduled({}, env); assert.equal(sent.length, n + 1); // once
+  due(eight - 3 * 36e5); await worker.scheduled({}, env); assert.equal(sent.length, n + 1); // too late to be useful
+  due(eight); status = 410; await worker.scheduled({}, env); assert.equal(count(), 0); // turned off on the phone
+});

@@ -5,6 +5,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "observability": { "enabled": false },
+  "triggers": { "crons": ["*/5 * * * *"] }, // notifications
   "ai": { "binding": "AI" },
   "ratelimits": [{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } }], // sign-up and sign-in, per address
   // database_id: printed by `npx wrangler d1 create garou`

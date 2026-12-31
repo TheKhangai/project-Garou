@@ -37,3 +37,14 @@ CREATE TABLE IF NOT EXISTS passkeys (
 CREATE INDEX IF NOT EXISTS passkeys_user ON passkeys (user_id);
 
 CREATE TABLE IF NOT EXISTS challenges (id TEXT PRIMARY KEY, created INTEGER NOT NULL) STRICT, WITHOUT ROWID; -- each is good once, for five minutes
+
+CREATE TABLE IF NOT EXISTS pushes (          -- one row for each phone that wants notifications
+  endpoint TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  due INTEGER NOT NULL,                    -- when to look next, ms
+  created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX IF NOT EXISTS pushes_due ON pushes (due);
+CREATE INDEX IF NOT EXISTS pushes_user ON pushes (user_id);

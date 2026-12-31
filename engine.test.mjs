@@ -319,3 +319,36 @@ test('tape: a growing arm with a still waist is muscle, a change inside the tape
   assert.equal(at({ thigh: 55 }, { thigh: 53 }).level, 'warn'); assert.equal(at({ thigh: 55 }, { thigh: 53 }, 'cut').level, 'info');
   assert.equal(at({}, { arm: 33 }), undefined);
 });
+
+test('notifications: silent when things are fine, one clear message when something can still be done', () => {
+  const today = '2026-12-28', tz = 480; // a Monday
+  const at = (d, h) => Date.parse(`${d}T${String(h).padStart(2, '0')}:00:00Z`) - tz * 60000;
+  const make = (o = {}) => {
+    const s = { days: {}, sets: [], exercises: E.EXERCISES, goals: {}, cardio: [], partial: {}, profile: { sex: 'm', born: 2000, age: 26, height: 175, goalKg: 80, mode: 'gain', smithBar: 0, baseline: { bench: { kg: 80, reps: 5 } }, plan: { days: { 1: 'push' }, sessions: { push: [{ ex: 'bench', sets: 2 }] } }, ...o } };
+    for (let i = 1; i <= 21; i++) { const d = E.addDays(today, -i); s.days[d] = { kg: 70, kcal: 2800, protein: 130, carbs: 380, oil: 60 }; if (i % 7 === 0) s.sets.push({ id: 's' + i, date: d, ex: 'bench', kg: 80, reps: 5, rir: 0, t: at(d, 18) }); }
+    return s;
+  };
+  const tags = (s, h) => E.notices(s, today, h, tz).map(n => n.tag), s = make(), a = E.analyse(s, today);
+  assert.deepEqual([14, 17].map(h => tags(s, h)), [[], []]); // usual start is 18:00, too early to say anything
+  assert.deepEqual(tags(s, 20), ['train', 'food']);          // no session, no food today
+  assert.match(E.notices(s, today, 20, tz)[0].body, /Bench/i);
+  s.sets.push({ id: 'x', date: today, ex: 'bench', kg: 80, reps: 5, rir: 0, t: at(today, 18) });
+  s.days[today] = { kg: 70, kcal: a.targetKcal, protein: a.macro.protein, carbs: a.macro.carbs, oil: a.macro.oil };
+  for (const h of [14, 17, 20]) assert.deepEqual(tags(s, h), []); // a good day is silent
+  s.days[today].kcal -= 700; s.days[today].protein -= 40;
+  const [n] = E.notices(s, today, 20, tz); assert.equal(n.tag, 'food'); assert.match(n.title, /ккал, \d+ г уураг дутуу/);
+  const cut = make({ mode: 'cut' }); cut.sets.push({ ...s.sets.at(-1) }); cut.days[today] = { kcal: 500, protein: 500 };
+  assert.deepEqual(tags(cut, 20), []); // eating less is the plan on a cut
+  const gone = make(); for (let i = 1; i <= 4; i++) for (const k of ['kcal', 'kg']) delete gone.days[E.addDays(today, -i)][k];
+  assert.ok(!tags(gone, 20).includes('food')); assert.ok(!tags(gone, 8).includes('weight')); // five days without weight: said yesterday, not again
+  delete gone.days[E.addDays(today, -4)]; gone.days[E.addDays(today, -4)] = { kg: 70 }; assert.ok(tags(gone, 8).includes('weight'));
+  const away = make(); away.sets = away.sets.filter(x => x.date < E.addDays(today, -10)); assert.ok(!tags(away, 20).includes('train')); // stopped training: no daily nagging
+  assert.deepEqual(E.notices({ ...make(), profile: { ...s.profile }, days: {}, sets: [] }, today, 20, tz).map(x => x.tag), []);
+});
+
+test('notifications: the next look is at the user\'s own clock', () => {
+  const next = (iso, tz) => new Date(E.nextNotice(Date.parse(iso), tz)).toISOString();
+  assert.equal(next('2027-01-01T00:00:00Z', 480), '2027-01-01T06:00:00.000Z'); // exactly 08:00 there: the next one is 14:00
+  assert.equal(next('2027-01-01T12:30:00Z', 480), '2027-01-02T00:00:00.000Z');
+  assert.equal(next('2027-01-01T03:00:00Z', -300), '2027-01-01T13:00:00.000Z');
+});

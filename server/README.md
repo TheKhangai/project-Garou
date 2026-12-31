@@ -7,6 +7,7 @@ Cloudflare Worker + D1, free plan, no npm dependencies. It imports `../engine.js
 npx wrangler login
 npx wrangler d1 create garou --location apac      # answer no if it offers to edit the config, then put the printed database_id into wrangler.jsonc
 npx wrangler d1 execute garou --remote --file schema.sql
+npx wrangler secret put VAPID < ../private/vapid.json   # notifications: a P-256 private key as JWK; its public half is PUSH_KEY in ui.js
 npx wrangler deploy                               # prints https://garou.<name>.workers.dev
 node create-user.mjs --remote                     # prints the user id and the app token, once
 ```
@@ -26,6 +27,7 @@ Lost token: `node create-user.mjs --remote --user <id>`. Later updates: `npx wra
 | `POST /v1/health/<token>` or `/v1/health` | ingest | the Shortcut's plain text -> `{ days, count, changed }` |
 | `GET /v1/widget` | widget | the engine's `widget()` for today at the user's own clock (UTC+8 until the phone sends its offset) |
 | `POST /v1/tokens?scope=ingest` | app | `{ ingest }` (or `widget`; both without `scope`), the old one stops working |
+| `POST /v1/push` | app | a browser's push subscription -> `{ on: true }` once a first message was accepted; a cron then sends what `notices()` finds |
 | `POST /v1/coach` | app | `{ system, messages: [{ role, content }] }` -> server-sent events as the model writes, on the account's free Workers AI allowance; 429 when it or the person's 15 questions a day are used up |
 | `GET /shortcut` | none | the signed Shortcut, as a download |
 | `GET /v1/export` | app | a backup file the app can import |
