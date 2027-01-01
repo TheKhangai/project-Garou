@@ -211,12 +211,13 @@ export class Rest {
   }
 }
 
+// The last Shortcut code stays good beside the new one: a Shortcut cannot say that it was refused, so setting up again must not silence the one in use.
 async function tokens(request, db) {
   const only = new URL(request.url).searchParams.get('scope'), scopes = ['ingest', 'widget'].filter(x => !only || x === only);
   if (!scopes.length) throw new HttpError(400, 'Ийм эрх алга.');
   const u = await user(request, db, 'app'), out = Object.fromEntries(scopes.map(x => [x, newToken()])), now = Date.now();
   const add = async scope => db.prepare('INSERT INTO tokens (hash, user_id, scope, created) VALUES (?, ?, ?, ?)').bind(await sha256(out[scope]), u.id, scope, now);
-  await db.batch([...scopes.map(x => db.prepare('DELETE FROM tokens WHERE user_id = ? AND scope = ?').bind(u.id, x)), ...await Promise.all(scopes.map(add))]);
+  await db.batch([...scopes.map(x => db.prepare(`DELETE FROM tokens WHERE user_id = ?1 AND scope = ?2 AND (?2 <> 'ingest' OR hash NOT IN (SELECT hash FROM tokens WHERE user_id = ?1 AND scope = 'ingest' ORDER BY created DESC LIMIT 1))`).bind(u.id, x)), ...await Promise.all(scopes.map(add))]);
   return out;
 }
 

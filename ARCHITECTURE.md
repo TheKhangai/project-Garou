@@ -59,7 +59,7 @@ sync() -> Promise<void>          // safe to call any time
 syncStatus() -> { state: 'off' | 'idle' | 'syncing' | 'offline' | 'error', at: ms | null, message, url }
 connect(url, token) -> Promise   // checks the token, first full sync
 disconnect()
-token('ingest' | 'widget') -> Promise<string>   // a new narrow token; the old one of that scope stops working
+token('ingest' | 'widget') -> Promise<string>   // a new narrow token; the old widget token stops working, the last Shortcut code stays good once more
 healthAt() -> ms                 // when Health data last arrived, 0 = never
 coach({ system, messages }) -> Promise<string>
 deleteServerData() -> Promise

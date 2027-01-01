@@ -82,8 +82,16 @@ test('Shortcut address: write-only token in the path, one scope replaced at a ti
   assert.deepEqual((await send(narrow.ingest)).json, { days: 1, count: 1, changed: 1 });
   assert.equal((await send(narrow.widget)).status, 403); assert.equal((await send('x'.repeat(43))).status, 401); assert.equal((await call('GET', `/v1/health/${narrow.ingest}`, { auth: '' })).status, 404);
   const fresh = (await call('POST', '/v1/tokens?scope=ingest')).json; assert.deepEqual(Object.keys(fresh), ['ingest']);
-  assert.equal((await send(narrow.ingest)).status, 401); assert.notEqual((await call('GET', '/v1/widget', { auth: narrow.widget })).status, 401); narrow.ingest = fresh.ingest;
+  assert.equal((await send(narrow.ingest)).status, 200); const third = (await call('POST', '/v1/tokens?scope=ingest')).json;
+  assert.equal((await send(narrow.ingest)).status, 401); assert.equal((await send(fresh.ingest)).status, 200); assert.equal((await send(third.ingest)).status, 200); assert.notEqual((await call('GET', '/v1/widget', { auth: narrow.widget })).status, 401); narrow.ingest = fresh.ingest;
   assert.equal((await call('POST', '/v1/tokens?scope=app')).status, 400);
+});
+
+test('food added to yesterday after midnight replaces yesterday\'s total and leaves today alone', async () => {
+  const send = rows => call('POST', `/v1/health/${narrow.ingest}`, { auth: '', headers: { 'content-type': 'text/plain' }, body: `@@type\n${rows.map(() => 'Dietary Calories').join('\n')}\n@@start\n${rows.map(r => `${r[0]}T00:00:00+08:00`).join('\n')}\n@@value\n${rows.map(r => r[1]).join('\n')}\n@@unit\n${rows.map(() => 'kcal').join('\n')}` });
+  const kcal = async () => Object.fromEntries((await call('GET', '/v1/export')).json.records.filter(r => /^2026-11-0[12]:kcal$/.test(r.id)).map(r => [r.id.slice(0, 10), r.value]));
+  await send([['2026-11-01', 2300]]); assert.equal((await send([['2026-11-01', 2750], ['2026-11-02', 120]])).json.changed, 2);
+  assert.deepEqual(await kcal(), { '2026-11-01': 2750, '2026-11-02': 120 });
 });
 
 test('widget: needs a profile, then today at the user\'s own clock', async () => {

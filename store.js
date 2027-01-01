@@ -193,7 +193,7 @@ export function createStore({ storage, events, fetch = (...a) => globalThis.fetc
     importCronometer: text => importDays(parseCronometer(text), false),
     syncStatus: () => ({ state: db.server ? phase : 'off', at: db.syncedAt, message, url: db.server?.url || null }),
     appToken: () => connected().token, // only to add Face ID to this account
-    async token(scope) { return (await api(connected(), 'POST', `/v1/tokens?scope=${scope}`))[scope]; }, // the old one of this scope stops working
+    async token(scope) { return (await api(connected(), 'POST', `/v1/tokens?scope=${scope}`))[scope]; }, // the old widget token stops working, the last Shortcut code stays good once more
 rest: (sec, next) => api(connected(), 'POST', '/v1/rest', { sec, next }, 8000), // rings this account's phones after that many seconds, 0 = not any more
     push: sub => api(connected(), 'POST', '/v1/push', sub), // this phone wants notifications
     async coach(body) { // the open answer; the reader is in coach.js
