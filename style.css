@@ -161,6 +161,7 @@ code { font-size: 14px; overflow-wrap: anywhere; color: var(--ink2); } pre { mar
 .from-server form { margin-top: 1rem; }
 #view > ol:not(.week) { margin: 1.75rem 0 1rem; padding-left: 1.4rem; }
 #view > ol:not(.week) li { margin-bottom: .6rem; }
+.howto { padding-left: 1.4rem; margin: 10px 0 16px; } .howto li { padding: 4px 0; }
 .setup { list-style: none; padding: 0; counter-reset: n; display: grid; gap: 26px; margin: 20px 0 24px; } .setup li { counter-increment: n; } .setup h3::before { content: counter(n) ". "; color: var(--ink2); }
 .setup a, .linked + .btn, .linked + .main { text-decoration: none; } .setup .dim a { text-decoration: underline; } .linked { color: var(--ink); }
 
